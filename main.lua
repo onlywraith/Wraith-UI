@@ -352,13 +352,14 @@ function Group:AddSlider(o)
         local t = win.theme
         self.hit = { x, y, wd, 38 }
         local frac = (self.value - mn) / math.max(mx - mn, 1e-9)
-        local str = tostring(self.value) .. (o.suffix or "")
+        local str = self.focus and (self.editText .. ((os.clock() % 1 < 0.5) and "|" or " ")) or (tostring(self.value) .. (o.suffix or ""))
         self.label.Text = o.text or "Slider"
         self.label.Position = v2(x, y + 2)
         self.label.Color = c3(t.text)
         self.val.Text = str
         self.val.Position = v2(x + wd - #str * win.fontSize * 0.55, y + 2)
-        self.val.Color = c3(mix(t.text, t.background, 0.4))
+        self.val.Color = c3(self.focus and t.accent or mix(t.text, t.background, 0.4))
+        self.valueHit = { x + wd - math.max(48, #str * win.fontSize * 0.55 + 12), y, math.max(48, #str * win.fontSize * 0.55 + 12), 22 }
         self.bar.Position = v2(x, y + 26)
         self.bar.Size = v2(wd, 6)
         self.bar.Color = c3(t.border)
@@ -381,7 +382,48 @@ function Group:AddSlider(o)
         v = math.floor(v / step + 0.5) * step
         if v ~= self.value then self:Set(v) end
     end
-    function w:click(m) win.activeWidget = self; self:drag(m) end
+    function w:_char(ch)
+        if #self.editText < 24 and ch:match("^[%d%.%-%+]$") then
+            if self.replaceEdit then self.editText = ""; self.replaceEdit = false end
+            self.editText = self.editText .. ch
+        end
+    end
+    function w:_backspace()
+        if self.replaceEdit then self.editText = ""; self.replaceEdit = false
+        else self.editText = self.editText:sub(1, -2) end
+    end
+    function w:_blur()
+        local value = tonumber(self.editText)
+        self.focus = false
+        if win.typing == self then win.typing = nil end
+        if value and value == value and value ~= math.huge and value ~= -math.huge then
+            value = clamp(value, mn, mx)
+            value = clamp(math.floor(value / step + 0.5) * step, mn, mx)
+            self:Set(value)
+        end
+    end
+    function w:_enter() self:_blur() end
+    function w:_escape()
+        self.focus = false
+        if win.typing == self then win.typing = nil end
+    end
+    function w:click(m)
+        if self.valueHit and hitIn(m, self.valueHit) then
+            if self.focus then return end
+            local now = os.clock()
+            if self.lastValueClick and now - self.lastValueClick <= 0.35 then
+                self.lastValueClick = nil
+                win:_focus(self)
+                self.editText, self.replaceEdit = tostring(self.value), true
+            else
+                self.lastValueClick = now
+            end
+            return
+        end
+        self.lastValueClick = nil
+        if self.focus then self:_blur() end
+        win.activeWidget = self; self:drag(m)
+    end
     function w:save() return self.value end
     function w:load(v) if type(v) == "number" then self:Set(v) end end
     return w
