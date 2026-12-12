@@ -1,5 +1,7 @@
 # matcha-ui
 
+Version **1.2.0**.
+
 A Drawing-based UI library for Matcha's LuaVM, with an icon-rail sidebar, player head, colorways,
 a built-in settings tab, configs and a resize grip. Icons are [Lucide](https://lucide.dev/).
 
@@ -22,6 +24,7 @@ Publish `WraithUI/main.lua` as `main.lua` at the root of `onlywraith/Wraith-UI` 
 - 9 colorways (Matcha, Sakura, Deep Sea, Ultraviolet, Amber, Monochrome, Crimson, Glacier, Mocha) plus custom accent
 - Settings tab: colorways, accent RGB, window size, font, font size, text outline, menu key, configs, unload
 - Config save / load / delete / autoload (JSON in your workspace folder)
+- Automatically saves and restores flagged controls, theme, window size/position, and keybind list visibility/position
 
 ## Window options
 
@@ -33,6 +36,7 @@ Publish `WraithUI/main.lua` as `main.lua` at the root of `onlywraith/Wraith-UI` 
 | `columns` | Group columns (1-3) | `2` |
 | `toggleKey` | `RSHIFT`, `INSERT`, `DELETE`, `HOME`, `END`, `RCTRL`, `F1`, `F2`, `F4` | `"RSHIFT"` |
 | `folder` | Config folder in the Matcha workspace | `"matcha-ui"` |
+| `autoSave` | Save and restore the last session automatically | `true` |
 | `theme` | Starting colorway | `"Matcha"` |
 | `avatar` | Load the player head | `true` |
 | `visible` | Initial visibility | `true` |
@@ -56,20 +60,30 @@ win:SelectTab("Name")  win:Show()  win:Hide()  win:Toggle()
 win:GetValue(flag)  win:SetValue(flag, value, silent)
 win:SaveConfig(name)  win:LoadConfig(name)  win:DeleteConfig(name)  win:ListConfigs()
 win:SetAutoload(name)  win:LoadAutoload()
-win:ApplyTheme("Sakura")  win:Destroy()
+win:ApplyTheme("Sakura")
 win:SetKeybindList(true)
+win:SaveSettings() -- optional immediate save; changes also save automatically
+win:Destroy()
 ```
 
-Handles returned by controls have `:Get()`, `:Set(v, silent)`, `:Reset()` and `:OnChanged(fn)`.
+Value controls expose `:Get()`, `:Set(v, silent)`, `:Reset()` and `:OnChanged(fn)`.
+Attach a keybind with `toggle:AddKeybind({ flag = "feature_key", default = "F4", mode = "toggle" })`.
 
 Double-click a slider's number to type an exact value. Typing replaces the current value;
 Enter or clicking away applies it, and Escape cancels. Values respect the slider's range and step.
 
 Enable **Settings > Interface > Keybind list** to show up to 14 assigned binds.
 Drag the list by its header to move it, including while the menu is hidden.
-The setting is saved with configs. Keybinds accept `bindName` to customize the list label
+Visibility and placement save automatically and with named configs. Keybinds accept `bindName` to customize the list label
 and `list = false` to exclude a bind. Toggle-attached binds use the toggle's label by default.
 The example includes an F4 bind for Enable feature.
+
+Your latest settings are saved to `folder/last-session.json` after changes settle and on unload.
+They restore on the first frame after your controls are created, including their callbacks.
+Give controls stable, unique `flag` names to remember their values; `save = false` excludes a control.
+Each hub should use its own `folder`. No config creation or `LoadAutoload()` call is required.
+Named configs remain available as manual presets. Set `autoSave = false` in `CreateWindow`
+to use only named configs and explicit autoload instead.
 
 ## Icons
 
