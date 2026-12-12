@@ -1079,7 +1079,7 @@ function Library:CreateWindow(o)
     win.gripB = win:_mk(win.chrome, "Line", Z.txt, { Thickness = 1.5 })
     win.sizeTx = win:_mk(nil, "Text", Z.txt)
     win.tipBg = win:_mk(nil, "Square", Z.tip, { Filled = true, Corner = 6 })
-    win.tipTx = win:_mk(nil, "Text", Z.tiptxt)
+    win.tipTx = win:_mk(nil, "Text", Z.tiptxt, { Center = true })
     win.avRing = win:_mk(win.chrome, "Circle", Z.txt, { Filled = false, Thickness = 2, Radius = 19, NumSides = 32 })
     win.avBack = win:_mk(win.chrome, "Circle", Z.panelmid, { Filled = true, Radius = 18, NumSides = 32 })
     win.avLetter = win:_mk(win.chrome, "Text", Z.txt, { Center = true })
@@ -1500,7 +1500,7 @@ function Window:_draw(m)
         if tooltipX + tw > vp.X then tooltipX = tipX - tw - 4 end
         local tooltipY = tipY + (tipSize - th) / 2
         self.tipBg.Position = v2(tooltipX, tooltipY); self.tipBg.Size = v2(tw, th); self.tipBg.Color = c3(t.group)
-        self.tipTx.Position = v2(tooltipX + padding, tooltipY + 5); self.tipTx.Color = c3(t.text)
+        self.tipTx.Position = v2(tooltipX + tw / 2, tooltipY + th / 2); self.tipTx.Color = c3(t.text)
     end
     self.tipBg.Visible, self.tipTx.Visible = tipTab ~= nil, tipTab ~= nil
 
