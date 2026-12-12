@@ -1,0 +1,75 @@
+# matcha-ui
+
+A Drawing-based UI library for Matcha's LuaVM, with an icon-rail sidebar, player head, colorways,
+a built-in settings tab, configs and a resize grip. Icons are [Lucide](https://lucide.dev/).
+
+## Install
+
+```lua
+local src = game:HttpGet("https://raw.githubusercontent.com/YOUR_USER/matcha-ui/refs/heads/main/main.lua")
+loadstring(src)()
+local Library = _G.matchaui
+```
+
+Before you publish, replace `YOUR_USER` in `main.lua` (`Library.IconBase`) and in the examples.
+
+## Features
+
+- Left icon rail with hover tooltips and a player head at the bottom
+- Drag the top bar to move, drag the bottom-right grip to resize (min 640 x 480)
+- Toggles, sliders, dropdowns, buttons, labels, collapsible groups, 1-3 columns
+- 6 colorways (Matcha, Sakura, Deep Sea, Ultraviolet, Amber, Monochrome) plus custom accent
+- Settings tab: colorways, accent RGB, window size, font, font size, text outline, menu key, configs, unload
+- Config save / load / delete / autoload (JSON in your workspace folder)
+
+## Window options
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `title`, `subtitle` | Header text | `"matcha ui"`, `""` |
+| `size` | `{width, height}` | `{822, 640}` |
+| `x`, `y` | Position | centered |
+| `columns` | Group columns (1-3) | `2` |
+| `toggleKey` | `RSHIFT`, `INSERT`, `DELETE`, `HOME`, `END`, `RCTRL`, `F1`, `F2`, `F4` | `"RSHIFT"` |
+| `folder` | Config folder in the Matcha workspace | `"matcha-ui"` |
+| `theme` | Starting colorway | `"Matcha"` |
+| `avatar` | Load the player head | `true` |
+| `visible` | Initial visibility | `true` |
+| `onUnload` | Callback when unloaded | none |
+
+## API
+
+```lua
+local win = Library:CreateWindow({ ... })
+local tab = win:AddTab("Name", "lucide-icon-name")
+local group = tab:AddGroup("Title", columnNumber)
+
+group:AddToggle({ text, flag, default, callback })
+group:AddSlider({ text, flag, min, max, step, default, suffix, callback })
+group:AddDropdown({ text, flag, values, default, callback })   -- handle:SetValues({...})
+group:AddButton({ text, confirm, callback })
+group:AddLabel({ text, dim })
+
+win:AddSettingsTab()
+win:SelectTab("Name")  win:Show()  win:Hide()  win:Toggle()
+win:GetValue(flag)  win:SetValue(flag, value, silent)
+win:SaveConfig(name)  win:LoadConfig(name)  win:DeleteConfig(name)  win:ListConfigs()
+win:SetAutoload(name)  win:LoadAutoload()
+win:ApplyTheme("Sakura")  win:Destroy()
+```
+
+Handles returned by controls have `:Get()`, `:Set(v, silent)`, `:Reset()` and `:OnChanged(fn)`.
+
+## Icons
+
+`icons/` holds white 64x64 PNGs exported from Lucide. Pass the file name without `.png`
+(`"house"`, `"code-xml"`, `"map-pin"`, `"user"`, `"star"`, `"bell-ring"`, `"settings"`, ...).
+To add more, export the Lucide SVG as a white PNG and drop it in `icons/`. If an icon fails to load,
+the tab shows its first letter instead.
+
+## Notes
+
+- Matcha only reads `.json`, `.txt`, `.lua`, `.luau`, `.cfg`, `.dat`, `.ini` files, so configs are `.json`.
+- Drawings are separate from the Roblox instance tree; `win:Destroy()` removes them all.
+- The player head needs `HttpGet` access to Roblox thumbnails; if it is blocked, a letter badge is shown.
+- Lucide is ISC licensed: https://github.com/lucide-icons/lucide/blob/main/LICENSE
