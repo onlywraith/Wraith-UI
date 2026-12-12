@@ -1465,9 +1465,25 @@ function Window:_draw(m)
     if tipTab then
         local name = tostring(tipTab.name):match("^%s*(.-)%s*$")
         self.tipTx.Text = name
-        local textWidth = #name * self.fontSize * (self.fontName == "UI" and 0.53846 or 0.58)
-        -- Prefer the renderer's measurements when available; probe only once.
-        if self._tipBoundsSupported ~= false then
+        local textWidth = 0
+        local proportional = self.fontName == "UI" or self.fontName == "System" or self.fontName == "SystemBold"
+        for i = 1, #name do
+            local ch = name:sub(i, i)
+            local em = 0.58
+            if proportional then
+                if ch == " " then em = 0.28
+                elseif ch:find("[ilI%.,:;!'|]") then em = 0.24
+                elseif ch:find("[frt%(%)]") then em = 0.34
+                elseif ch:find("[mwMW@%%]") then em = 0.80
+                elseif ch:find("[A-Z]") then em = 0.64
+                else em = 0.51 end
+            end
+            textWidth = textWidth + self.fontSize * em
+        end
+        -- Some renderers update bounds one frame after Text changes. Only use
+        -- measurements once the same name, font and size have been rendered.
+        local measureKey = name .. "\0" .. self.fontName .. "\0" .. tostring(self.fontSize)
+        if self._tipMeasureKey == measureKey and self._tipBoundsSupported ~= false then
             local ok, bounds = pcall(function() return self.tipTx.TextBounds end)
             if ok and bounds and type(bounds.X) == "number" and bounds.X > 0 then
                 textWidth = bounds.X
@@ -1476,6 +1492,7 @@ function Window:_draw(m)
                 self._tipBoundsSupported = false
             end
         end
+        self._tipMeasureKey = measureKey
         local padding, th = 6, self.fontSize + 10
         local tw = math.ceil(textWidth) + padding * 2
         local vp = Workspace.CurrentCamera.ViewportSize
