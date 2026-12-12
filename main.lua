@@ -1,8 +1,10 @@
 --[[
-    matcha-ui  v1.0.0
+    matcha-ui  v1.1.0
     A Drawing-based UI library for Matcha's LuaVM.
     Icon-rail sidebar, player head, colorways, settings tab, configs,
-    drag-to-move and a corner resize grip. Icons are Lucide (ISC license).
+    textboxes, keybinds, searchable / multi-select dropdowns,
+    Page Up / Page Down scrolling, drag-to-move and a corner resize grip.
+    Icons are Lucide (ISC license).
 
     Load:
         local src = game:HttpGet("https://raw.githubusercontent.com/YOUR_USER/matcha-ui/refs/heads/main/main.lua")
@@ -21,7 +23,7 @@ if _G.matchaui and _G.matchaui.Unload then
 end
 
 local Library = {
-    Version = "1.0.0",
+    Version = "1.1.0",
     -- change YOUR_USER to your GitHub username after uploading the repo
     IconBase = "https://raw.githubusercontent.com/YOUR_USER/matcha-ui/refs/heads/main/icons/",
     CursorOffset = { 0, 0 }, -- nudge if the menu cursor feels off
@@ -45,13 +47,58 @@ local Themes = {
 }
 local ThemeOrder = { "Matcha", "Sakura", "Deep Sea", "Ultraviolet", "Amber", "Monochrome" }
 local ThemeKeys = { "accent", "background", "group", "topbar", "border", "text" }
-
-local KEYS = { RSHIFT = 0xA1, INSERT = 0x2D, DELETE = 0x2E, HOME = 0x24, END = 0x23, RCTRL = 0xA3, F1 = 0x70, F2 = 0x71, F4 = 0x73 }
-local KEY_LIST = { "RSHIFT", "INSERT", "DELETE", "HOME", "END", "RCTRL", "F1", "F2", "F4" }
 local FONT_LIST = { "UI", "System", "SystemBold", "Monospace", "Minecraft", "Pixel" }
 
+-- ---------------------------------------------------------------- keys
+-- name -> Windows virtual-key code (used for keybinds and the menu key)
+local KEYS = {
+    SPACE = 0x20, TAB = 0x09, ENTER = 0x0D, INSERT = 0x2D, DELETE = 0x2E, HOME = 0x24, END = 0x23,
+    PAGEUP = 0x21, PAGEDOWN = 0x22, UP = 0x26, DOWN = 0x28, LEFT = 0x25, RIGHT = 0x27,
+    LSHIFT = 0xA0, RSHIFT = 0xA1, LCTRL = 0xA2, RCTRL = 0xA3, LALT = 0xA4, RALT = 0xA5,
+    MB3 = 0x04, MB4 = 0x05, MB5 = 0x06,
+}
+for i = 0, 25 do KEYS[string.char(65 + i)] = 0x41 + i end
+for i = 0, 9 do KEYS[tostring(i)] = 0x30 + i; KEYS["NUM" .. i] = 0x60 + i end
+for i = 1, 12 do KEYS["F" .. i] = 0x6F + i end
+
+local BINDABLE = {}
+for name in pairs(KEYS) do BINDABLE[#BINDABLE + 1] = name end
+table.sort(BINDABLE)
+BINDABLE[#BINDABLE + 1] = "MB2" -- right mouse button
+
+local function keyDown(name)
+    if name == "MB2" then return ismouse2pressed() end
+    local vk = KEYS[name]
+    if vk == nil then return false end
+    return iskeypressed(vk) and true or false
+end
+
+-- vk -> { normal, shifted } for typing into textboxes / search fields
+local TYPE = {}
+for i = 0, 25 do TYPE[0x41 + i] = { string.char(97 + i), string.char(65 + i) } end
+local SHIFT_DIGITS = ")!@#$%^&*("
+for i = 0, 9 do
+    TYPE[0x30 + i] = { tostring(i), string.sub(SHIFT_DIGITS, i + 1, i + 1) }
+    TYPE[0x60 + i] = { tostring(i), tostring(i) }
+end
+TYPE[0x20] = { " ", " " }
+local PUNCT = {
+    [0xBA] = { ";", ":" }, [0xBB] = { "=", "+" }, [0xBC] = { ",", "<" }, [0xBD] = { "-", "_" },
+    [0xBE] = { ".", ">" }, [0xBF] = { "/", "?" }, [0xC0] = { "`", "~" }, [0xDB] = { "[", "{" },
+    [0xDC] = { "\\", "|" }, [0xDD] = { "]", "}" }, [0xDE] = { "'", '"' },
+    [0x6E] = { ".", "." }, [0x6D] = { "-", "-" },
+}
+for vk, v in pairs(PUNCT) do TYPE[vk] = v end
+local TYPE_VKS = {}
+for vk in pairs(TYPE) do TYPE_VKS[#TYPE_VKS + 1] = vk end
+table.sort(TYPE_VKS)
+
 -- z layers
-local Z = { edge = 1, bg = 2, panel = 3, panelhi = 4, panelmid = 5, group = 10, group2 = 11, ctrl = 20, ctrl2 = 21, txt = 30, txt2 = 31, pop = 60, poptxt = 61, tip = 70, tiptxt = 71 }
+local Z = {
+    edge = 1, bg = 2, panel = 3, panelhi = 4, panelmid = 5,
+    group = 10, group2 = 11, ctrl = 20, ctrl2 = 21, txt = 30, txt2 = 31,
+    popedge = 60, popbg = 61, poprow = 62, poptxt = 63, tip = 70, tiptxt = 71,
+}
 
 -- ---------------------------------------------------------------- helpers
 local function v2(x, y) return Vector2.new(x, y) end
@@ -63,6 +110,13 @@ local function mix(a, b, f)
     return { a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f }
 end
 local function inside(m, x, y, w, h) return m.X >= x and m.X <= x + w and m.Y >= y and m.Y <= y + h end
+local function hitIn(m, h) return inside(m, h[1], h[2], h[3], h[4]) end
+local function trunc(s, n)
+    s = tostring(s)
+    if #s <= n then return s end
+    if n < 4 then return string.sub(s, 1, math.max(n, 0)) end
+    return string.sub(s, 1, n - 3) .. "..."
+end
 local function copyTheme(t)
     local out = {}
     for _, k in ipairs(ThemeKeys) do out[k] = { t[k][1], t[k][2], t[k][3] } end
@@ -121,6 +175,87 @@ local function newWidget(group, o, h)
     return w
 end
 
+-- keybind object, shared by standalone keybinds and toggle attachments ----
+local function makeBind(win, owner, o, target)
+    local b = {
+        win = win, target = target, key = o.default or "None", mode = o.mode or "toggle",
+        state = false, prevDown = false, bindOnly = o.bindOnly == true, allowNone = o.allowNone ~= false,
+        callback = o.callback, hit = { 0, 0, 0, 0 }, flag = o.flag, saveable = o.save ~= false,
+    }
+    if b.key ~= "None" and b.key ~= "MB2" and not KEYS[b.key] then b.key = "None" end
+    b.edge = win:_mk(owner, "Square", Z.ctrl, { Filled = true, Corner = 7 })
+    b.box = win:_mk(owner, "Square", Z.ctrl2, { Filled = true, Corner = 6 })
+    b.txt = win:_mk(owner, "Text", Z.txt)
+
+    function b:label()
+        if win.listening == self then return "..." end
+        if self.bindOnly then return self.key end
+        return self.key .. " (" .. self.mode .. ")"
+    end
+    function b:layout(rx, y)
+        local t = win.theme
+        local text = self:label()
+        local wd = #text * win.fontSize * 0.55 + 16
+        local x = rx - wd
+        local listening = win.listening == self
+        self.hit = { x, y + 1, wd, 22 }
+        self.edge.Position = v2(x - 1, y); self.edge.Size = v2(wd + 2, 24)
+        self.edge.Color = c3(listening and t.accent or t.border)
+        self.box.Position = v2(x, y + 1); self.box.Size = v2(wd, 22)
+        self.box.Color = c3(t.background)
+        self.txt.Text = text
+        self.txt.Position = v2(x + 8, y + 5)
+        self.txt.Color = c3(listening and t.accent or mix(t.text, t.background, 0.2))
+        return wd
+    end
+    function b:setState(v)
+        v = v and true or false
+        if self.target then
+            self.target:Set(v)
+        else
+            if self.state == v then return end
+            self.state = v
+            if self.callback then pcall(self.callback, v) end
+        end
+    end
+    function b:flip()
+        local cur = self.target and self.target.value or self.state
+        self:setState(not cur)
+    end
+    function b:SetKey(k, silent)
+        if k ~= "None" and k ~= "MB2" and not KEYS[k] then return end
+        self.key = k
+        self.prevDown = (k ~= "None") and keyDown(k) or false
+        if self.bindOnly and not silent and self.callback then pcall(self.callback, k) end
+    end
+    function b:SetMode(m)
+        if m ~= "toggle" and m ~= "hold" and m ~= "always" then return end
+        local was = self.mode
+        self.mode = m
+        if m == "always" then self:setState(true) elseif was == "always" then self:setState(false) end
+    end
+    function b:CycleMode()
+        local nextMode = { toggle = "hold", hold = "always", always = "toggle" }
+        self:SetMode(nextMode[self.mode])
+    end
+    function b:GetKey() return self.key end
+    function b:GetMode() return self.mode end
+    function b:GetState() if self.target then return self.target.value end return self.state end
+    function b:Get() return self:GetState() end
+    function b:OnChanged(fn) self.callback = fn end
+    function b:save() return { key = self.key, mode = self.mode } end
+    function b:load(v)
+        if type(v) ~= "table" then return end
+        if v.mode then self:SetMode(v.mode) end
+        if v.key then self:SetKey(v.key) end
+    end
+
+    win._binds[#win._binds + 1] = b
+    if o.flag then win.flags[o.flag] = b end
+    if not b.bindOnly and b.mode == "always" then b:setState(true) end
+    return b
+end
+
 function Group:AddToggle(o)
     local win = self.win
     local w = newWidget(self, o, 24)
@@ -140,15 +275,47 @@ function Group:AddToggle(o)
         self.track.Color = c3(self.value and t.accent or t.border)
         self.knob.Position = v2(x + wd - 34 + (self.value and 25 or 9), y + 12)
         self.knob.Color = c3(self.value and t.background or t.text)
+        if self.bind then self.bind:layout(x + wd - 34 - 8, y) end
         setvis(self, vis)
     end
     function w:Set(v, silent) self.value = v and true or false; if not silent then fire(self) end end
     function w:Get() return self.value end
     function w:Reset() self:Set(self.default) end
-    function w:click() self:Set(not self.value) end
+    function w:click(m)
+        if self.bind and m and hitIn(m, self.bind.hit) then win:_startListen(self.bind) return end
+        self:Set(not self.value)
+    end
+    function w:rclick(m)
+        if self.bind and m and not self.bind.bindOnly and hitIn(m, self.bind.hit) then self.bind:CycleMode() end
+    end
+    -- attach a keybind: toggle:AddKeybind({ flag, default = "F4", mode = "toggle" | "hold" | "always" })
+    function w:AddKeybind(bo)
+        self.bind = makeBind(win, self, bo or {}, self)
+        return self.bind
+    end
     function w:save() return self.value end
     function w:load(v) self:Set(v == true) end
     return w
+end
+
+function Group:AddKeybind(o)
+    local win = self.win
+    local w = newWidget(self, o, 30)
+    w.label = win:_mk(w, "Text", Z.txt)
+    local b = makeBind(win, w, o, nil)
+    w.bind = b
+    function w:layout(x, y, wd, vis)
+        local t = win.theme
+        self.hit = { x, y, wd, 26 }
+        self.label.Text = o.text or "Keybind"
+        self.label.Position = v2(x, y + 5)
+        self.label.Color = c3(t.text)
+        b:layout(x + wd, y)
+        setvis(self, vis)
+    end
+    function w:click(m) if hitIn(m, b.hit) then win:_startListen(b) end end
+    function w:rclick(m) if not b.bindOnly and hitIn(m, b.hit) then b:CycleMode() end end
+    return b
 end
 
 function Group:AddSlider(o)
@@ -184,8 +351,7 @@ function Group:AddSlider(o)
         setvis(self, vis)
     end
     function w:Set(v, silent)
-        v = clamp(v, mn, mx)
-        self.value = v
+        self.value = clamp(v, mn, mx)
         if not silent then fire(self) end
     end
     function w:Get() return self.value end
@@ -250,90 +416,357 @@ function Group:AddLabel(o)
     return w
 end
 
+-- textbox: click to type. Enter / click away commits, Escape reverts.
+-- options: text, flag, default, placeholder, maxLength, numeric, live, callback
+function Group:AddTextbox(o)
+    local win = self.win
+    local w = newWidget(self, o, 34)
+    w.value = tostring(o.default or "")
+    w.default, w.backup, w.focus = w.value, w.value, false
+    w.max = o.maxLength or 64
+    w.label = win:_mk(w, "Text", Z.txt)
+    w.edge = win:_mk(w, "Square", Z.ctrl, { Filled = true, Corner = 7 })
+    w.box = win:_mk(w, "Square", Z.ctrl2, { Filled = true, Corner = 6 })
+    w.txt = win:_mk(w, "Text", Z.txt)
+    function w:layout(x, y, wd, vis)
+        local t = win.theme
+        local bw = math.min(190, wd * 0.6)
+        local bx = x + wd - bw
+        local maxc = math.max(3, math.floor((bw - 16) / (win.fontSize * 0.55)))
+        self.hit = { x, y, wd, 26 }
+        self.label.Text = o.text or "Textbox"
+        self.label.Position = v2(x, y + 6)
+        self.label.Color = c3(t.text)
+        self.edge.Position = v2(bx - 1, y - 1); self.edge.Size = v2(bw + 2, 24)
+        self.edge.Color = c3(self.focus and t.accent or t.border)
+        self.box.Position = v2(bx, y); self.box.Size = v2(bw, 22)
+        self.box.Color = c3(t.background)
+        local s, dimmed = self.value, false
+        if self.focus then
+            s = s .. ((os.clock() % 1 < 0.5) and "|" or " ")
+            if #s > maxc then s = string.sub(s, -maxc) end
+        elseif s == "" then
+            s, dimmed = trunc(o.placeholder or "", maxc), true
+        else
+            s = trunc(s, maxc)
+        end
+        self.txt.Text = s
+        self.txt.Position = v2(bx + 8, y + 4)
+        self.txt.Color = c3(dimmed and mix(t.text, t.background, 0.55) or t.text)
+        setvis(self, vis)
+    end
+    function w:_char(ch)
+        if o.numeric and not string.match(ch, "^[%d%.%-]$") then return end
+        if #self.value >= self.max then return end
+        self.value = self.value .. ch
+        if o.live then fire(self) end
+    end
+    function w:_backspace()
+        if #self.value > 0 then
+            self.value = string.sub(self.value, 1, -2)
+            if o.live then fire(self) end
+        end
+    end
+    function w:_blur()
+        self.focus = false
+        if win.typing == self then win.typing = nil end
+        if not o.live and self.value ~= self.backup then fire(self) end
+    end
+    function w:_enter() self:_blur() end
+    function w:_escape()
+        local changed = self.value ~= self.backup
+        self.value = self.backup
+        self.focus = false
+        if win.typing == self then win.typing = nil end
+        if o.live and changed then fire(self) end
+    end
+    function w:click() win:_focus(self) end
+    function w:Set(v, silent) self.value = tostring(v); if not silent then fire(self) end end
+    function w:Get() return self.value end
+    function w:GetNumber() return tonumber(self.value) end
+    function w:Reset() self:Set(self.default) end
+    function w:save() return self.value end
+    function w:load(v) self:Set(v) end
+    return w
+end
+
+-- dropdown list: single or multi select, searchable when long, scrollable.
+-- options: text, flag, values, default, multi, allowNone, search, maxRows, callback
 function Group:AddDropdown(o)
     local win = self.win
     local w = newWidget(self, o, 34)
     w.values = o.values or {}
-    w.value = o.default or w.values[1] or ""
-    w.default = w.value
+    w.multi = o.multi == true
+    w.allowNone = o.allowNone == true
+    w.maxRows = clamp(o.maxRows or 8, 3, 14)
+    w.query, w.scroll, w.filtered, w.sel = "", 0, {}, {}
+    w.rowHits = {}
     w.label = win:_mk(w, "Text", Z.txt)
     w.edge = win:_mk(w, "Square", Z.ctrl, { Filled = true, Corner = 7 })
     w.box = win:_mk(w, "Square", Z.ctrl2, { Filled = true, Corner = 6 })
     w.txt = win:_mk(w, "Text", Z.txt)
     w.arrow = win:_mk(w, "Text", Z.txt)
-    w.rows, w.rowHits = {}, {}
 
-    local function clearRows()
-        for _, r in ipairs(w.rows) do pcall(function() r.bg:Remove() end); pcall(function() r.tx:Remove() end) end
-        w.rows = {}
+    -- popup drawings (not part of w.objs; shown only while open)
+    local pop = {}
+    w.pedge = win:_mk(nil, "Square", Z.popedge, { Filled = true, Corner = 9 })
+    w.pbg = win:_mk(nil, "Square", Z.popbg, { Filled = true, Corner = 8 })
+    w.sbox = win:_mk(nil, "Square", Z.poprow, { Filled = true, Corner = 5 })
+    w.stx = win:_mk(nil, "Text", Z.poptxt)
+    w.thumb = win:_mk(nil, "Square", Z.poptxt, { Filled = true, Corner = 2 })
+    pop[#pop + 1] = w.pedge; pop[#pop + 1] = w.pbg; pop[#pop + 1] = w.sbox; pop[#pop + 1] = w.stx; pop[#pop + 1] = w.thumb
+    w.rows = {}
+    for i = 1, w.maxRows do
+        local r = {
+            bg = win:_mk(nil, "Square", Z.poprow, { Filled = true, Corner = 5 }),
+            chk = win:_mk(nil, "Square", Z.poptxt, { Filled = true, Corner = 3 }),
+            tx = win:_mk(nil, "Text", Z.poptxt),
+        }
+        w.rows[i] = r
+        pop[#pop + 1] = r.bg; pop[#pop + 1] = r.chk; pop[#pop + 1] = r.tx
     end
-    local function buildRows()
-        clearRows()
-        for i, v in ipairs(w.values) do
-            w.rows[i] = {
-                bg = win:_mk(nil, "Square", Z.pop, { Filled = true, Corner = 5 }),
-                tx = win:_mk(nil, "Text", Z.poptxt),
-            }
+    local function hidePop() for _, d in ipairs(pop) do d.Visible = false end end
+
+    local function sync()
+        if w.multi then
+            local arr = {}
+            for _, v in ipairs(w.values) do if w.sel[v] then arr[#arr + 1] = v end end
+            w.value = arr
         end
     end
-    buildRows()
+    local function isSel(v)
+        if w.multi then return w.sel[v] == true end
+        return w.value == v
+    end
+
+    if w.multi then
+        local d = o.default
+        if type(d) == "table" then for _, v in ipairs(d) do w.sel[v] = true end
+        elseif d ~= nil and d ~= "" then w.sel[d] = true end
+        sync()
+        w.default = {}
+        for i, v in ipairs(w.value) do w.default[i] = v end
+    else
+        w.value = o.default
+        if w.value == nil then w.value = w.allowNone and "" or (w.values[1] or "") end
+        w.default = w.value
+    end
+
+    function w:isSearch()
+        if o.search ~= nil then return o.search end
+        return #self.values > 6
+    end
+    function w:_filter()
+        local q, out = string.lower(self.query), {}
+        for _, v in ipairs(self.values) do
+            if q == "" or string.find(string.lower(tostring(v)), q, 1, true) then out[#out + 1] = v end
+        end
+        self.filtered = out
+        self.scroll = clamp(self.scroll, 0, math.max(0, #out - self.maxRows))
+    end
+    function w:scrollBy(n)
+        self.scroll = clamp(self.scroll + n, 0, math.max(0, #self.filtered - self.maxRows))
+    end
+    function w:_pick(v)
+        if self.multi then
+            self.sel[v] = (not self.sel[v]) or nil
+            sync()
+            fire(self)
+        else
+            if self.allowNone and self.value == v then self:Set("") else self:Set(v) end
+            win.openDrop = nil
+        end
+    end
+    function w:_char(ch)
+        if #self.query < 24 then
+            self.query = self.query .. ch
+            self.scroll = 0
+            self:_filter()
+        end
+    end
+    function w:_backspace()
+        if #self.query > 0 then
+            self.query = string.sub(self.query, 1, -2)
+            self.scroll = 0
+            self:_filter()
+        end
+    end
+    function w:_enter()
+        if not self.multi and self.query ~= "" and #self.filtered > 0 then
+            self:_pick(self.filtered[1])
+        else
+            win.openDrop = nil
+        end
+    end
+    function w:_escape() win.openDrop = nil end
 
     function w:hide()
         setvis(self, false)
-        for _, r in ipairs(self.rows) do r.bg.Visible = false; r.tx.Visible = false end
+        hidePop()
     end
+
+    local function display(maxc)
+        if w.multi then
+            local n = #w.value
+            if n == 0 then return "None" end
+            local names = {}
+            for i, v in ipairs(w.value) do names[i] = tostring(v) end
+            local joined = table.concat(names, ", ")
+            if #joined <= maxc then return joined end
+            return trunc(names[1] .. " +" .. (n - 1), maxc)
+        end
+        if w.value == "" or w.value == nil then return "None" end
+        return trunc(w.value, maxc)
+    end
+
     function w:layout(x, y, wd, vis)
         local t = win.theme
-        local bw, bx = math.min(150, wd * 0.55), x + wd - math.min(150, wd * 0.55)
+        local fs = win.fontSize
+        local bw = math.min(170, wd * 0.6)
+        local bx = x + wd - bw
+        local open = vis and win.openDrop == self
         self.hit = { x, y, wd, 26 }
         self.label.Text = o.text or "Dropdown"
         self.label.Position = v2(x, y + 6)
         self.label.Color = c3(t.text)
         self.edge.Position = v2(bx - 1, y - 1); self.edge.Size = v2(bw + 2, 24)
-        self.edge.Color = c3(win.openDrop == self and t.accent or t.border)
+        self.edge.Color = c3(open and t.accent or t.border)
         self.box.Position = v2(bx, y); self.box.Size = v2(bw, 22)
         self.box.Color = c3(t.background)
-        self.txt.Text = tostring(self.value)
+        self.txt.Text = display(math.max(3, math.floor((bw - 30) / (fs * 0.55))))
         self.txt.Position = v2(bx + 8, y + 4)
         self.txt.Color = c3(t.text)
         self.arrow.Text = "v"
         self.arrow.Position = v2(bx + bw - 16, y + 4)
         self.arrow.Color = c3(mix(t.text, t.background, 0.4))
         setvis(self, vis)
-        local open = vis and win.openDrop == self
-        self.rowHits = {}
-        for i, r in ipairs(self.rows) do
-            local ry = y + 26 + (i - 1) * 22
-            self.rowHits[i] = { bx, ry, bw, 22 }
-            local hover = open and win.mouse and inside(win.mouse, bx, ry, bw, 22)
-            r.bg.Position = v2(bx, ry); r.bg.Size = v2(bw, 22)
-            r.bg.Color = c3(hover and mix(t.group, t.accent, 0.3) or mix(t.group, t.text, 0.08))
-            r.tx.Text = tostring(self.values[i])
-            r.tx.Position = v2(bx + 8, ry + 4)
-            r.tx.Color = c3(self.values[i] == self.value and t.accent or t.text)
-            r.bg.Visible = open; r.tx.Visible = open
+
+        self.rowHits, self.popRect = {}, nil
+        if not open then hidePop() return end
+
+        local search = self:isSearch()
+        local nf = #self.filtered
+        local nrows = math.max(1, math.min(self.maxRows, nf))
+        local sh = search and 28 or 0
+        local ph = sh + 8 + nrows * 22
+        local py = y + 28
+        local vp = Workspace.CurrentCamera.ViewportSize
+        if py + ph > vp.Y - 6 then py = y - 4 - ph end
+        self.popRect = { bx, py, bw, ph }
+        local m = win.mouse
+
+        self.pedge.Position = v2(bx - 1, py - 1); self.pedge.Size = v2(bw + 2, ph + 2); self.pedge.Color = c3(t.accent)
+        self.pbg.Position = v2(bx, py); self.pbg.Size = v2(bw, ph); self.pbg.Color = c3(mix(t.group, t.background, 0.35))
+        self.pedge.Visible, self.pbg.Visible = true, true
+
+        if search then
+            self.sbox.Position = v2(bx + 6, py + 4); self.sbox.Size = v2(bw - 12, 20); self.sbox.Color = c3(t.background)
+            local s, dimmed = self.query, false
+            if s == "" then s, dimmed = "Search...", true
+            else
+                s = s .. ((os.clock() % 1 < 0.5) and "|" or " ")
+            end
+            self.stx.Text = s
+            self.stx.Position = v2(bx + 12, py + 8)
+            self.stx.Color = c3(dimmed and mix(t.text, t.background, 0.55) or t.text)
+            self.sbox.Visible, self.stx.Visible = true, true
+        else
+            self.sbox.Visible, self.stx.Visible = false, false
+        end
+
+        local maxc = math.max(3, math.floor((bw - 44) / (fs * 0.55)))
+        for i = 1, self.maxRows do
+            local r = self.rows[i]
+            local v = self.filtered[self.scroll + i]
+            local ry = py + sh + 4 + (i - 1) * 22
+            if i <= nrows and v ~= nil then
+                local hover = m and inside(m, bx + 4, ry, bw - 8, 22)
+                local sel = isSel(v)
+                self.rowHits[#self.rowHits + 1] = { bx + 4, ry, bw - 8, 22, v }
+                r.bg.Position = v2(bx + 4, ry); r.bg.Size = v2(bw - 8, 22)
+                r.bg.Color = c3(hover and mix(t.group, t.accent, 0.28) or mix(t.group, t.accent, 0.12))
+                r.bg.Visible = hover or (sel and not self.multi)
+                if self.multi then
+                    r.chk.Position = v2(bx + 10, ry + 5); r.chk.Size = v2(12, 12)
+                    r.chk.Color = c3(sel and t.accent or t.border)
+                    r.chk.Visible = true
+                    r.tx.Position = v2(bx + 28, ry + 4)
+                else
+                    r.chk.Visible = false
+                    r.tx.Position = v2(bx + 12, ry + 4)
+                end
+                r.tx.Text = trunc(v, maxc)
+                r.tx.Color = c3(sel and t.accent or t.text)
+                r.tx.Visible = true
+            elseif i == 1 and nf == 0 then
+                r.bg.Visible, r.chk.Visible = false, false
+                r.tx.Text = "No matches"
+                r.tx.Position = v2(bx + 12, ry + 4)
+                r.tx.Color = c3(mix(t.text, t.background, 0.55))
+                r.tx.Visible = true
+            else
+                r.bg.Visible, r.chk.Visible, r.tx.Visible = false, false, false
+            end
+        end
+
+        if nf > self.maxRows then
+            local trackY, trackH = py + sh + 4, nrows * 22
+            local th = math.max(16, trackH * self.maxRows / nf)
+            local ty = trackY + (trackH - th) * self.scroll / (nf - self.maxRows)
+            self.thumb.Position = v2(bx + bw - 6, ty); self.thumb.Size = v2(3, th)
+            self.thumb.Color = c3(mix(t.text, t.background, 0.5))
+            self.thumb.Visible = true
+        else
+            self.thumb.Visible = false
         end
     end
-    function w:Set(v, silent) self.value = v; if not silent then fire(self) end end
-    function w:Get() return self.value end
+
+    function w:Set(v, silent)
+        if self.multi then
+            self.sel = {}
+            if type(v) == "table" then for _, n in ipairs(v) do self.sel[n] = true end
+            elseif v ~= nil and v ~= "" then self.sel[v] = true end
+            sync()
+        else
+            self.value = (v == nil) and "" or v
+        end
+        if not silent then fire(self) end
+    end
+    function w:Get()
+        if self.multi then
+            local c = {}
+            for i, v in ipairs(self.value) do c[i] = v end
+            return c
+        end
+        return self.value
+    end
+    function w:IsSelected(name) return isSel(name) end
     function w:Reset() self:Set(self.default) end
     function w:SetValues(vals)
         self.values = vals
-        local found = false
-        for _, v in ipairs(vals) do if v == self.value then found = true end end
-        if not found then self.value = vals[1] or "" end
-        buildRows()
+        if self.multi then
+            local keep = {}
+            for _, v in ipairs(vals) do if self.sel[v] then keep[v] = true end end
+            self.sel = keep
+            sync()
+        else
+            local found = (self.allowNone and self.value == "")
+            for _, v in ipairs(vals) do if v == self.value then found = true end end
+            if not found then self.value = self.allowNone and "" or (vals[1] or "") end
+        end
+        self:_filter()
     end
-    function w:click() win.openDrop = (win.openDrop == self) and nil or self end
-    function w:save() return self.value end
+    function w:click() win:_openDropdown(self) end
+    function w:save() return self:Get() end
     function w:load(v) self:Set(v) end
+    w:_filter()
     return w
 end
 
 function Group:AddColorways()
     local win = self.win
     local w = newWidget(self, {}, 100)
-    w.chips = {}
+    w.chips, w.rects = {}, {}
     for i, name in ipairs(ThemeOrder) do
         w.chips[i] = {
             name = name,
@@ -343,7 +776,6 @@ function Group:AddColorways()
             tx = win:_mk(w, "Text", Z.txt),
         }
     end
-    w.rects = {}
     function w:layout(x, y, wd, vis)
         local t = win.theme
         self.hit = { x, y, wd, 100 }
@@ -368,7 +800,7 @@ function Group:AddColorways()
     end
     function w:click(m)
         for i, r in ipairs(self.rects) do
-            if inside(m, r[1], r[2], r[3], r[4]) then win:ApplyTheme(self.chips[i].name); return end
+            if hitIn(m, r) then win:ApplyTheme(self.chips[i].name) return end
         end
     end
     return w
@@ -393,28 +825,33 @@ function Group:SetTitle(s) self.title = s end
 function Group:_hide()
     for _, d in ipairs(self.objs) do d.Visible = false end
     for _, w in ipairs(self.widgets) do w:hide() end
-    self.shown = false
+    self.shown, self.headVis = false, false
 end
 
-function Group:layout(x, y, wd, limit)
+function Group:layout(x, y, wd, top, bottom)
     local win, t = self.win, self.win.theme
     local rowsH = 0
     for _, w in ipairs(self.widgets) do rowsH = rowsH + w.h + 8 end
     local h = self.collapsed and 40 or (12 + 22 + rowsH + 4)
-    local vh = math.min(h, limit - y)
+    local vy, vb = math.max(y, top), math.min(y + h, bottom)
+    local vh = vb - vy
     self.fx, self.fy, self.fw = x, y, wd
-    self.shown = vh >= 30
-    for _, d in ipairs(self.objs) do d.Visible = self.shown end
+    self.shown = vh >= 24
+    self.headVis = self.shown and y + 6 >= top and y + 30 <= bottom
+    self.edge.Visible, self.frame.Visible = self.shown, self.shown
+    self.head.Visible = self.headVis
     if self.shown then
-        self.edge.Position = v2(x, y); self.edge.Size = v2(wd, vh); self.edge.Color = c3(t.border)
-        self.frame.Position = v2(x + 1, y + 1); self.frame.Size = v2(wd - 2, vh - 2); self.frame.Color = c3(t.group)
+        self.edge.Position = v2(x, vy); self.edge.Size = v2(wd, vh); self.edge.Color = c3(t.border)
+        self.frame.Position = v2(x + 1, vy + 1); self.frame.Size = v2(wd - 2, vh - 2); self.frame.Color = c3(t.group)
+    end
+    if self.headVis then
         self.head.Text = string.upper(self.title) .. (self.collapsed and "  +" or "")
         self.head.Position = v2(x + 12, y + 11)
         self.head.Color = c3(t.accent)
     end
     local yy = y + 12 + 22
     for _, w in ipairs(self.widgets) do
-        local vis = self.shown and not self.collapsed and (yy + w.h <= limit - 4)
+        local vis = self.shown and not self.collapsed and yy >= top and (yy + w.h <= bottom)
         if vis then w:layout(x + 12, yy, wd - 24, true) else w:hide() end
         yy = yy + w.h + 8
     end
@@ -423,18 +860,28 @@ end
 
 function Group:_click(m)
     if not self.shown then return false end
-    if inside(m, self.fx, self.fy, self.fw, 32) then self.collapsed = not self.collapsed; return true end
+    if self.headVis and inside(m, self.fx, self.fy, self.fw, 32) then self.collapsed = not self.collapsed; return true end
     if self.collapsed then return false end
     for _, w in ipairs(self.widgets) do
-        if w.vis and inside(m, w.hit[1], w.hit[2], w.hit[3], w.hit[4]) then w:click(m); return true end
+        if w.vis and hitIn(m, w.hit) then w:click(m); return true end
+    end
+    return false
+end
+
+function Group:_rclick(m)
+    if not self.shown or self.collapsed then return false end
+    for _, w in ipairs(self.widgets) do
+        if w.vis and w.rclick and hitIn(m, w.hit) then w:rclick(m); return true end
     end
     return false
 end
 
 -- ---------------------------------------------------------------- tabs
 function Window:AddTab(name, icon)
-    local tab = setmetatable({ win = self, name = name, groups = {}, cols = self.cols, objs = {} }, Tab)
+    local tab = setmetatable({ win = self, name = name, groups = {}, cols = self.cols, objs = {}, scroll = 0, target = 0, maxScroll = 0, viewH = 300 }, Tab)
     tab.hi = self:_mk(self.chrome, "Square", Z.panelhi, { Filled = true, Corner = 10 })
+    tab.sbTrack = self:_mk(tab, "Square", Z.group2, { Filled = true, Corner = 2 })
+    tab.sbThumb = self:_mk(tab, "Square", Z.ctrl, { Filled = true, Corner = 2 })
     local data = getIcon(icon)
     if data then
         tab.img = self:_mk(self.chrome, "Image", Z.txt, { Data = data, Size = v2(20, 20) })
@@ -450,31 +897,70 @@ function Window:SelectTab(tab)
     if type(tab) == "string" then
         for _, t in ipairs(self.tabs) do if t.name == tab then tab = t break end end
     end
-    if type(tab) == "table" then self.selected = tab; self.openDrop = nil end
+    if type(tab) == "table" then
+        if self.typing then self.typing:_blur() end
+        self.selected = tab
+        self.openDrop = nil
+    end
 end
 
 function Tab:_hide()
     for _, g in ipairs(self.groups) do g:_hide() end
+    for _, d in ipairs(self.objs) do d.Visible = false end
 end
 
+-- Page Up / Page Down call these
+function Tab:ScrollPage(dir) self.target = clamp(self.target + dir * self.viewH * 0.85, 0, self.maxScroll) end
+function Tab:ScrollBy(px) self.target = clamp(self.target + px, 0, self.maxScroll) end
+function Tab:ScrollTo(px) self.target = clamp(px, 0, self.maxScroll) end
+
 function Tab:layout()
-    local win = self.win
-    local cx, cy = win.x + 80, win.y + 62
-    local cw, limit = win.w - 80 - 16, win.y + win.h - 16
+    local win, t = self.win, self.win.theme
+    local top, bottom = win.y + 52, win.y + win.h - 14
+    local cx, cw = win.x + 80, win.w - 80 - 28
     local cols, gap = self.cols, 14
     local colw = (cw - gap * (cols - 1)) / cols
+
+    self.target = clamp(self.target, 0, self.maxScroll)
+    self.scroll = self.scroll + (self.target - self.scroll) * 0.35
+    if math.abs(self.target - self.scroll) < 0.5 then self.scroll = self.target end
+
+    local start = top + 10 - math.floor(self.scroll)
     local ys = {}
-    for i = 1, cols do ys[i] = cy end
+    for i = 1, cols do ys[i] = start end
     for _, g in ipairs(self.groups) do
         local c = math.min(g.col, cols)
-        local h = g:layout(cx + (c - 1) * (colw + gap), ys[c], colw, limit)
+        local h = g:layout(cx + (c - 1) * (colw + gap), ys[c], colw, top, bottom)
         ys[c] = ys[c] + h + gap
+    end
+    local maxY = start
+    for i = 1, cols do if ys[i] > maxY then maxY = ys[i] end end
+    local contentH = (maxY - gap - start) + 20
+    self.viewH = bottom - top
+    self.maxScroll = math.max(0, contentH - self.viewH)
+
+    -- scrollbar
+    local show = self.maxScroll > 0
+    self.sbTrack.Visible, self.sbThumb.Visible = show, show
+    if show then
+        local trackY, trackH = top + 10, self.viewH - 20
+        local th = math.max(24, trackH * self.viewH / contentH)
+        local ty = trackY + (trackH - th) * (self.scroll / self.maxScroll)
+        local sx = win.x + win.w - 14
+        self.sbTrack.Position = v2(sx, trackY); self.sbTrack.Size = v2(4, trackH); self.sbTrack.Color = c3(t.border)
+        self.sbThumb.Position = v2(sx, ty); self.sbThumb.Size = v2(4, th); self.sbThumb.Color = c3(t.accent)
     end
 end
 
 function Tab:_click(m)
     for _, g in ipairs(self.groups) do
         if g:_click(m) then return true end
+    end
+    return false
+end
+function Tab:_rclick(m)
+    for _, g in ipairs(self.groups) do
+        if g:_rclick(m) then return true end
     end
     return false
 end
@@ -491,11 +977,13 @@ function Library:CreateWindow(o)
     win.x = o.x or math.floor((vp.X - win.w) / 2)
     win.y = o.y or math.floor((vp.Y - win.h) / 2)
     win.visible = o.visible ~= false
-    win.toggleKey = o.toggleKey or "RSHIFT"
+    win.toggleKey = (o.toggleKey and KEYS[o.toggleKey]) and o.toggleKey or "RSHIFT"
     win.cols = clamp(o.columns or 2, 1, 3)
     win.folder = o.folder or "matcha-ui"
     win.onUnload = o.onUnload
-    win.tabs, win.flags, win._all, win._texts = {}, {}, {}, {}
+    win.captureOpt = o.captureInput
+    win.tabs, win.flags, win._all, win._texts, win._binds = {}, {}, {}, {}, {}
+    win._kp, win._nextRep, win._np, win._lp = {}, {}, {}, {}
     win.chrome = { objs = {} }
     win.fontName, win.fontSize, win.outline = "UI", 13, false
     win:ApplyTheme(o.theme or "Matcha")
@@ -535,16 +1023,19 @@ end
 
 function Window:Show() self.visible = true end
 function Window:Hide()
+    if self.typing then self.typing:_blur() end
     self.visible = false
-    self.openDrop, self.drag, self.activeWidget = nil, nil, nil
+    self.openDrop, self.drag, self.activeWidget, self.listening = nil, nil, nil, nil
     for _, d in ipairs(self._all) do pcall(function() d.Visible = false end) end
     for _, tab in ipairs(self.tabs) do tab._shown = false end
+    self:_applyCapture(false)
 end
 function Window:Toggle() if self.visible then self:Hide() else self:Show() end end
 function Window:IsVisible() return self.visible end
 
 function Window:Destroy()
     if self.destroyed then return end
+    self:_applyCapture(false)
     self.destroyed = true
     if self._conn then pcall(function() self._conn:Disconnect() end) end
     for _, d in ipairs(self._all) do pcall(function() d:Remove() end) end
@@ -561,16 +1052,166 @@ function Window:_setSize(w, h)
     self.h = clamp(math.floor(h), MIN_H, math.max(MIN_H, vp.Y - 20))
 end
 
--- input ------------------------------------------------------------
-function Window:_input(m, clicked, down)
-    local vp = Workspace.CurrentCamera.ViewportSize
+-- input capture (stops the game receiving input while you use the menu)
+function Window:_applyCapture(want)
+    want = want and true or false
+    if want ~= self._captured then
+        self._captured = want
+        pcall(function() setrobloxinput(not want) end)
+    end
+end
+
+-- key helpers ---------------------------------------------------------
+function Window:_edge(name)
+    local d = keyDown(name)
+    local was = self._np[name]
+    self._np[name] = d
+    return d and not was
+end
+
+function Window:_pressed(vk, rep)
+    local d = iskeypressed(vk) and true or false
+    local now = os.clock()
+    local was = self._kp[vk]
+    local fired = false
+    if d then
+        if not was then
+            fired = true
+            self._nextRep[vk] = now + 0.4
+        elseif rep and now >= (self._nextRep[vk] or 0) then
+            fired = true
+            self._nextRep[vk] = now + 0.04
+        end
+    end
+    self._kp[vk] = d
+    return fired
+end
+
+function Window:_snapshot()
+    for _, vk in ipairs(TYPE_VKS) do self._kp[vk] = iskeypressed(vk) and true or false end
+    for _, vk in ipairs({ 0x08, 0x0D, 0x1B, 0x21, 0x22, 0x26, 0x28 }) do self._kp[vk] = iskeypressed(vk) and true or false end
+    for _, n in ipairs(BINDABLE) do self._lp[n] = keyDown(n) end
+end
+
+function Window:_focus(w)
+    if self.typing and self.typing ~= w then self.typing:_blur() end
+    self.openDrop, self.listening = nil, nil
+    self.typing = w
+    w.focus, w.backup = true, w.value
+    self:_snapshot()
+end
+
+function Window:_startListen(b)
+    if self.typing then self.typing:_blur() end
+    self.openDrop = nil
+    self.listening = b
+    self:_snapshot()
+end
+
+function Window:_openDropdown(w)
+    if self.typing then self.typing:_blur() end
+    self.listening = nil
+    self.openDrop = w
+    w.query, w.scroll = "", 0
+    w:_filter()
+    if not w.multi then
+        for i, v in ipairs(w.filtered) do
+            if v == w.value then w.scroll = clamp(i - 1 - math.floor(w.maxRows / 2), 0, math.max(0, #w.filtered - w.maxRows)) break end
+        end
+    end
+    if w:isSearch() then self:_snapshot() end
+end
+
+function Window:_listenKeys()
+    local b = self.listening
+    if self:_pressed(0x1B) then self.listening = nil return end
+    if self:_pressed(0x08) then
+        if b.allowNone then b:SetKey("None") end
+        self.listening = nil
+        return
+    end
+    for _, name in ipairs(BINDABLE) do
+        local d = keyDown(name)
+        if d and not self._lp[name] then
+            b:SetKey(name)
+            self.listening = nil
+            return
+        end
+        self._lp[name] = d
+    end
+end
+
+function Window:_typeKeys(t)
+    local shift = iskeypressed(0x10)
+    for _, vk in ipairs(TYPE_VKS) do
+        if self:_pressed(vk, true) then
+            local pair = TYPE[vk]
+            t:_char(shift and pair[2] or pair[1])
+        end
+    end
+    if self:_pressed(0x08, true) then t:_backspace() end
+    if self:_pressed(0x0D) then t:_enter() end
+    if self:_pressed(0x1B) then t:_escape() end
+end
+
+function Window:_keys()
+    if self.listening then self:_listenKeys() return end
+    local dd = self.openDrop
+    local target = self.typing or ((dd and dd:isSearch()) and dd or nil)
+    if target then self:_typeKeys(target) end
     if self.openDrop then
-        if clicked then
-            local w = self.openDrop
-            for i, r in ipairs(w.rowHits) do
-                if inside(m, r[1], r[2], r[3], r[4]) then w:Set(w.values[i]) break end
+        local w = self.openDrop
+        if self:_pressed(0x28, true) then w:scrollBy(1) end
+        if self:_pressed(0x26, true) then w:scrollBy(-1) end
+        if self:_pressed(0x22, true) then w:scrollBy(w.maxRows) end
+        if self:_pressed(0x21, true) then w:scrollBy(-w.maxRows) end
+        return
+    end
+    if self.typing then return end
+    local tab = self.selected
+    if tab then
+        if self:_pressed(0x22, true) then tab:ScrollPage(1) end   -- Page Down
+        if self:_pressed(0x21, true) then tab:ScrollPage(-1) end  -- Page Up
+    end
+end
+
+function Window:_updateBinds(active, blocked)
+    for _, b in ipairs(self._binds) do
+        if not b.bindOnly and b.key ~= "None" then
+            local d = (active and not blocked and keyDown(b.key)) or false
+            if b.mode == "toggle" then
+                if d and not b.prevDown then b:flip() end
+            elseif b.mode == "hold" then
+                if d ~= b.prevDown then b:setState(d) end
             end
-            self.openDrop = nil
+            b.prevDown = d
+        end
+    end
+end
+
+-- mouse input ----------------------------------------------------------
+function Window:_input(m, clicked, down, clicked2)
+    local vp = Workspace.CurrentCamera.ViewportSize
+    if self.listening then
+        if clicked then self.listening = nil end
+        return
+    end
+    if self.typing and clicked then
+        local w = self.typing
+        if not (w.vis and hitIn(m, w.hit)) then w:_blur() end
+    end
+    if self.openDrop then
+        local w = self.openDrop
+        if not w.vis then self.openDrop = nil return end
+        if clicked or clicked2 then
+            local r = w.popRect
+            if r and inside(m, r[1], r[2], r[3], r[4]) then
+                for _, h in ipairs(w.rowHits) do
+                    if hitIn(m, h) then w:_pick(h[5]) break end
+                end
+            else
+                self.openDrop = nil
+            end
         end
         return
     end
@@ -591,7 +1232,11 @@ function Window:_input(m, clicked, down)
         if down then self.activeWidget:drag(m) else self.activeWidget = nil end
         return
     end
-    if not clicked or not inside(m, self.x, self.y, self.w, self.h) then return end
+    if not (clicked or clicked2) or not inside(m, self.x, self.y, self.w, self.h) then return end
+    if clicked2 then
+        if self.selected then self.selected:_rclick(m) end
+        return
+    end
     if inside(m, self.x + self.w - 24, self.y + self.h - 24, 24, 24) then
         self.drag = { kind = "resize", w = self.w, h = self.h, mx = m.X, my = m.Y }
         return
@@ -630,7 +1275,6 @@ function Window:_draw(m)
     self.subTx.Position = v2(x + 80 + #self.title * (self.fontSize + 2) * 0.58 + 10, y + 16)
     self.subTx.Color = c3(dim)
 
-    -- tabs on the rail
     local tipTab, tipY
     for i, tab in ipairs(self.tabs) do
         local ty = y + 20 + (i - 1) * 46
@@ -649,7 +1293,6 @@ function Window:_draw(m)
         if hover then tipTab, tipY = tab, ty end
     end
 
-    -- tooltip
     if tipTab then
         local tw = #tipTab.name * self.fontSize * 0.55 + 16
         self.tipBg.Position = v2(x + 66, tipY + 9); self.tipBg.Size = v2(tw, 22); self.tipBg.Color = c3(t.group)
@@ -658,7 +1301,6 @@ function Window:_draw(m)
     end
     self.tipBg.Visible, self.tipTx.Visible = tipTab ~= nil, tipTab ~= nil
 
-    -- player head
     local ax, ay = x + 32, y + h - 32
     self.avRing.Position = v2(ax, ay); self.avRing.Color = c3(t.accent)
     self.avBack.Position = v2(ax, ay); self.avBack.Color = c3(t.border)
@@ -671,7 +1313,6 @@ function Window:_draw(m)
         self.avLetter.Visible = false
     end
 
-    -- resize grip
     self.gripA.From = v2(x + w - 6, y + h - 14); self.gripA.To = v2(x + w - 14, y + h - 6); self.gripA.Color = c3(dim)
     self.gripB.From = v2(x + w - 6, y + h - 9);  self.gripB.To = v2(x + w - 9, y + h - 6);  self.gripB.Color = c3(dim)
     local resizing = self.drag and self.drag.kind == "resize"
@@ -682,14 +1323,12 @@ function Window:_draw(m)
         self.sizeTx.Color = c3(dim)
     end
 
-    -- keep the size sliders in sync with the window
     if not self.activeWidget then
         local sw, sh = self.flags.ui_w, self.flags.ui_h
         if sw then sw.value = self.w end
         if sh then sh.value = self.h end
     end
 
-    -- tab content
     for _, tab in ipairs(self.tabs) do
         if tab == self.selected then
             tab:layout()
@@ -703,21 +1342,36 @@ end
 
 function Window:_update()
     if self.destroyed then return end
-    local down = ismouse1pressed()
-    local clicked = down and not self._down
-    self._down = down
+    local down, down2 = ismouse1pressed(), ismouse2pressed()
+    local clicked, clicked2 = down and not self._down, down2 and not self._down2
+    self._down, self._down2 = down, down2
     local active = isrbxactive()
 
-    local kd = iskeypressed(KEYS[self.toggleKey] or 0xA1)
-    if kd and not self._kd and active then self:Toggle() end
-    self._kd = kd
+    local blocked = self.typing ~= nil or self.listening ~= nil or (self.openDrop ~= nil and self.openDrop:isSearch())
+    local pressed = self:_edge(self.toggleKey)
+    if pressed and active and not blocked then self:Toggle() end
+    self:_updateBinds(active, blocked)
 
     if not self.visible then return end
     local mouse = LocalPlayer:GetMouse()
     local m = { X = mouse.X + Library.CursorOffset[1], Y = mouse.Y + Library.CursorOffset[2] }
     self.mouse = m
-    if active then self:_input(m, clicked, down) end
+    if active then
+        self:_keys()
+        self:_input(m, clicked, down, clicked2)
+    end
     self:_draw(m)
+
+    local enabled, cap = true, self.captureOpt
+    if type(cap) == "function" then
+        local ok, r = pcall(cap)
+        enabled = ok and r ~= false
+    elseif cap == false then
+        enabled = false
+    end
+    local want = enabled and (self.typing ~= nil or self.listening ~= nil or self.drag ~= nil or self.activeWidget ~= nil
+        or self.openDrop ~= nil or inside(m, self.x, self.y, self.w, self.h))
+    self:_applyCapture(want)
 end
 
 -- ---------------------------------------------------------------- configs
@@ -800,24 +1454,32 @@ function Window:AddSettingsTab(name, icon)
     ui:AddToggle({ text = "Text outline", flag = "ui_outline", default = false, callback = function(v) win.outline = v end })
 
     local menu = tab:AddGroup("Menu", 2)
-    menu:AddDropdown({ text = "Menu key", flag = "ui_key", values = KEY_LIST, default = win.toggleKey, callback = function(v) win.toggleKey = v end })
+    menu:AddKeybind({
+        text = "Menu key", flag = "ui_key", default = win.toggleKey, bindOnly = true, allowNone = false,
+        callback = function(k) if k ~= "None" then win.toggleKey = k end end,
+    })
     menu:AddButton({ text = "Unload", confirm = true, callback = function() win:Destroy() end })
 
     local cfg = tab:AddGroup("Configs", 2)
+    local nameBox = cfg:AddTextbox({ text = "Name", placeholder = "my_config", maxLength = 24, save = false })
     local pick = cfg:AddDropdown({ text = "Config", values = {}, save = false })
     local status = cfg:AddLabel({ text = "No config selected" })
     local function refresh()
         pick:SetValues(win:ListConfigs())
         if pick.value == "" then status:SetText("No configs yet") end
     end
-    cfg:AddButton({ text = "New config", callback = function()
-        local list, n = win:ListConfigs(), 1
-        local exists = {}
-        for _, c in ipairs(list) do exists[c] = true end
-        while exists["config" .. n] do n = n + 1 end
-        pcall(function() win:SaveConfig("config" .. n) end)
-        refresh(); pick:Set("config" .. n, true)
-        status:SetText("Created config" .. n)
+    cfg:AddButton({ text = "Create from name", callback = function()
+        local nm = (string.gsub(nameBox:Get(), "[^%w_%-]", "_"))
+        if nm == "" then
+            local exists = {}
+            for _, c in ipairs(win:ListConfigs()) do exists[c] = true end
+            local n = 1
+            while exists["config" .. n] do n = n + 1 end
+            nm = "config" .. n
+        end
+        pcall(function() win:SaveConfig(nm) end)
+        refresh(); pick:Set(nm, true)
+        status:SetText("Created " .. nm)
     end })
     cfg:AddButton({ text = "Save", callback = function()
         if pick.value ~= "" then pcall(function() win:SaveConfig(pick.value) end); status:SetText("Saved " .. pick.value) end
