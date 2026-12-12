@@ -8,7 +8,7 @@ if not Library or type(Library.CreateWindow) ~= "function" then
     return
 end
 
--- Optional: where the Lucide PNGs live (defaults to the repo above)
+-- Optional custom PNG directory (Lucide icons work without this override).
 -- Library.IconBase = "https://raw.githubusercontent.com/YOUR_USER/matcha-ui/refs/heads/main/icons/"
 
 local win = Library:CreateWindow({
