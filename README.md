@@ -62,7 +62,11 @@ win:SetKeybindList(true)
 
 Handles returned by controls have `:Get()`, `:Set(v, silent)`, `:Reset()` and `:OnChanged(fn)`.
 
+Double-click a slider's number to type an exact value. Typing replaces the current value;
+Enter or clicking away applies it, and Escape cancels. Values respect the slider's range and step.
+
 Enable **Settings > Interface > Keybind list** to show up to 14 assigned binds.
+Drag the list by its header to move it, including while the menu is hidden.
 The setting is saved with configs. Keybinds accept `bindName` to customize the list label
 and `list = false` to exclude a bind. Toggle-attached binds use the toggle's label by default.
 The example includes an F4 bind for Enable feature.
