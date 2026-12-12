@@ -11,14 +11,14 @@ loadstring(src)()
 local Library = _G.matchaui
 ```
 
-Before you publish, replace `YOUR_USER` in `main.lua` (`Library.IconBase`) and in the examples.
+Before you publish, replace `YOUR_USER` in the library load URL and in the examples. Icons work without a custom repository.
 
 ## Features
 
 - Left icon rail with hover tooltips and a player head at the bottom
 - Drag the top bar to move, drag the bottom-right grip to resize (min 640 x 480)
 - Toggles, sliders, dropdowns, buttons, labels, collapsible groups, 1-3 columns
-- 6 colorways (Matcha, Sakura, Deep Sea, Ultraviolet, Amber, Monochrome) plus custom accent
+- 9 colorways (Matcha, Sakura, Deep Sea, Ultraviolet, Amber, Monochrome, Crimson, Glacier, Mocha) plus custom accent
 - Settings tab: colorways, accent RGB, window size, font, font size, text outline, menu key, configs, unload
 - Config save / load / delete / autoload (JSON in your workspace folder)
 
@@ -62,10 +62,14 @@ Handles returned by controls have `:Get()`, `:Set(v, silent)`, `:Reset()` and `:
 
 ## Icons
 
-`icons/` holds white 64x64 PNGs exported from Lucide. Pass the file name without `.png`
-(`"house"`, `"code-xml"`, `"map-pin"`, `"user"`, `"star"`, `"bell-ring"`, `"settings"`, ...).
-To add more, export the Lucide SVG as a white PNG and drop it in `icons/`. If an icon fails to load,
-the tab shows its first letter instead.
+Pass a Lucide name without an extension (`"house"`, `"code-xml"`, `"map-pin"`,
+`"user"`, `"star"`, `"bell-ring"`, `"settings"`, ...). Like Fluent UI, the library
+loads Lucide SVGs from jsDelivr through images.weserv.nl as white PNGs and caches them in memory.
+The screenshot's tab names have automatic icons, so `win:AddTab("Main")` works too.
+Other tab names default to a circle. Hover over an icon to see its tab name.
+The rail adjusts spacing to keep the tabs above the avatar as the window resizes.
+Set `Library.IconBase` to a custom PNG directory URL ending in `/` to override the service.
+If an icon fails to load, the tab shows its first letter instead.
 
 ## Notes
 
