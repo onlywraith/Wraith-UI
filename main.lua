@@ -398,7 +398,8 @@ function Group:AddButton(o)
         self.bg.Color = c3(mix(t.border, t.accent, hover and 0.35 or 0.12))
         local armed = self.armedUntil and os.clock() < self.armedUntil
         self.txt.Text = armed and "Click again to confirm" or (self.text or o.text or "Button")
-        self.txt.Position = v2(x + wd / 2, y + 6)
+        -- Matcha centers Drawing.Text on both axes when Center is true.
+        self.txt.Position = v2(x + wd / 2, y + self.hit[4] / 2)
         self.txt.Color = c3(t.accent)
         setvis(self, vis)
     end
