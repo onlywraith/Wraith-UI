@@ -1282,7 +1282,7 @@ function Window:_draw(m)
     local font = fontOf(self.fontName)
     for _, tx in ipairs(self._texts) do
         if font then tx.Font = font end
-        tx.FontSize = self.fontSize
+        tx.Size = self.fontSize
         tx.Outline = self.outline
     end
     local dim = mix(t.text, t.background, 0.45)
@@ -1293,7 +1293,7 @@ function Window:_draw(m)
     self.rail.Position = v2(x + 8, y + 8); self.rail.Size = v2(48, h - 16); self.rail.Color = c3(t.topbar)
     self.topline.Position = v2(x + 64, y + 47); self.topline.Size = v2(w - 72, 1); self.topline.Color = c3(t.border)
     self.titleTx.Text = self.title
-    self.titleTx.FontSize = self.fontSize + 2
+    self.titleTx.Size = self.fontSize + 2
     self.titleTx.Position = v2(x + 80, y + 15); self.titleTx.Color = c3(t.text)
     self.subTx.Text = self.subtitle
     self.subTx.Position = v2(x + 80 + #self.title * (self.fontSize + 2) * 0.58 + 10, y + 16)
