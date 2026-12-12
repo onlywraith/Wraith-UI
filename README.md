@@ -6,12 +6,12 @@ a built-in settings tab, configs and a resize grip. Icons are [Lucide](https://l
 ## Install
 
 ```lua
-local src = game:HttpGet("https://raw.githubusercontent.com/YOUR_USER/matcha-ui/refs/heads/main/main.lua")
+local src = game:HttpGet("https://raw.githubusercontent.com/onlywraith/Wraith-UI/main/main.lua")
 loadstring(src)()
 local Library = _G.matchaui
 ```
 
-Before you publish, replace `YOUR_USER` in the library load URL and in the examples. Icons work without a custom repository.
+Publish `WraithUI/main.lua` as `main.lua` at the root of `onlywraith/Wraith-UI` on the `main` branch, then run `example.lua` in Matcha. The example downloads the published version, so upload local library changes before testing them. Icons work without a custom repository.
 
 ## Features
 
