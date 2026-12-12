@@ -24,8 +24,8 @@ end
 
 local Library = {
     Version = "1.1.0",
-    -- change YOUR_USER to your GitHub username after uploading the repo
-    IconBase = "https://raw.githubusercontent.com/YOUR_USER/matcha-ui/refs/heads/main/icons/",
+    -- Optional custom PNG directory; nil uses Lucide's SVGs converted to white PNGs.
+    IconBase = nil,
     CursorOffset = { 0, 0 }, -- nudge if the menu cursor feels off
     Windows = {},
 }
@@ -44,8 +44,11 @@ local Themes = {
     ["Ultraviolet"] = { accent = {155,107,255}, background = {20,17,28},  group = {29,24,40}, topbar = {24,20,33}, border = {50,42,70}, text = {236,232,246} },
     ["Amber"]       = { accent = {242,163,60},  background = {24,20,16},  group = {34,28,21}, topbar = {29,24,18}, border = {58,48,36}, text = {242,236,226} },
     ["Monochrome"]  = { accent = {230,230,230}, background = {18,18,18},  group = {27,27,27}, topbar = {22,22,22}, border = {48,48,48}, text = {235,235,235} },
+    ["Crimson"]     = { accent = {235,88,105},  background = {25,16,20}, group = {36,23,28}, topbar = {30,19,24}, border = {65,38,46}, text = {245,229,233} },
+    ["Glacier"]     = { accent = {104,216,222}, background = {15,23,26}, group = {22,34,38}, topbar = {18,28,32}, border = {36,58,64}, text = {225,242,244} },
+    ["Mocha"]       = { accent = {200,162,128}, background = {24,21,20}, group = {35,30,27}, topbar = {29,25,23}, border = {60,49,42}, text = {241,232,221} },
 }
-local ThemeOrder = { "Matcha", "Sakura", "Deep Sea", "Ultraviolet", "Amber", "Monochrome" }
+local ThemeOrder = { "Matcha", "Sakura", "Deep Sea", "Ultraviolet", "Amber", "Monochrome", "Crimson", "Glacier", "Mocha" }
 local ThemeKeys = { "accent", "background", "group", "topbar", "border", "text" }
 local FONT_LIST = { "UI", "System", "SystemBold", "Monospace", "Minecraft", "Pixel" }
 
@@ -132,11 +135,24 @@ local function fire(w)
 end
 
 local iconCache = {}
+local TabIcons = {
+    main = "house", home = "house", appraiser = "badge-dollar-sign",
+    cast = "fishing-hook", reel = "rotate-cw", minigames = "gamepad-2",
+    esp = "eye", automation = "bot", teleport = "map-pin", treasure = "gem",
+    accessories = "shirt", hybrid = "blend", webhook = "webhook", settings = "settings",
+}
 local function getIcon(name)
-    if not name then return nil end
+    if type(name) ~= "string" or name == "" then return nil end
     if iconCache[name] == nil then
-        local ok, data = pcall(function() return game:HttpGet(Library.IconBase .. name .. ".png") end)
-        iconCache[name] = (ok and type(data) == "string" and #data > 100) and data or false
+        local url
+        if Library.IconBase then
+            url = Library.IconBase .. name .. ".png"
+        else
+            -- Drawing.Image needs raster bytes, so convert Lucide SVGs like Fluent UI.
+            url = "https://images.weserv.nl/?url=cdn.jsdelivr.net/npm/lucide-static@latest/icons/" .. name .. ".svg&w=48&h=48&output=png&filt=negate"
+        end
+        local ok, data = pcall(function() return game:HttpGet(url) end)
+        iconCache[name] = (ok and type(data) == "string" and data:sub(1, 8) == "\137PNG\r\n\26\n") and data or false
     end
     return iconCache[name] or nil
 end
@@ -765,7 +781,8 @@ end
 
 function Group:AddColorways()
     local win = self.win
-    local w = newWidget(self, {}, 100)
+    local height = math.ceil(#ThemeOrder / 3) * 48 + 4
+    local w = newWidget(self, {}, height)
     w.chips, w.rects = {}, {}
     for i, name in ipairs(ThemeOrder) do
         w.chips[i] = {
@@ -778,7 +795,7 @@ function Group:AddColorways()
     end
     function w:layout(x, y, wd, vis)
         local t = win.theme
-        self.hit = { x, y, wd, 100 }
+        self.hit = { x, y, wd, self.h }
         local cw, gap = (wd - 16) / 3, 8
         for i, c in ipairs(self.chips) do
             local th = Themes[c.name]
@@ -877,12 +894,18 @@ function Group:_rclick(m)
 end
 
 -- ---------------------------------------------------------------- tabs
+function Window:_tabRect(i)
+    local step = math.min(46, (self.h - 84) / math.max(1, #self.tabs))
+    local size = math.min(40, step - 4)
+    return self.x + 32 - size / 2, self.y + 16 + (i - 1) * step, size
+end
+
 function Window:AddTab(name, icon)
     local tab = setmetatable({ win = self, name = name, groups = {}, cols = self.cols, objs = {}, scroll = 0, target = 0, maxScroll = 0, viewH = 300 }, Tab)
     tab.hi = self:_mk(self.chrome, "Square", Z.panelhi, { Filled = true, Corner = 10 })
     tab.sbTrack = self:_mk(tab, "Square", Z.group2, { Filled = true, Corner = 2 })
     tab.sbThumb = self:_mk(tab, "Square", Z.ctrl, { Filled = true, Corner = 2 })
-    local data = getIcon(icon)
+    local data = getIcon(icon or TabIcons[string.lower(name)] or "circle")
     if data then
         tab.img = self:_mk(self.chrome, "Image", Z.txt, { Data = data, Size = v2(20, 20) })
     else
@@ -1242,7 +1265,8 @@ function Window:_input(m, clicked, down, clicked2)
         return
     end
     for i, tab in ipairs(self.tabs) do
-        if inside(m, self.x + 12, self.y + 20 + (i - 1) * 46, 40, 40) then self:SelectTab(tab) return end
+        local tx, ty, size = self:_tabRect(i)
+        if inside(m, tx, ty, size, size) then self:SelectTab(tab) return end
     end
     if m.X > self.x + 64 and m.Y < self.y + 48 then
         self.drag = { kind = "move", ox = m.X - self.x, oy = m.Y - self.y }
@@ -1277,17 +1301,19 @@ function Window:_draw(m)
 
     local tipTab, tipY
     for i, tab in ipairs(self.tabs) do
-        local ty = y + 20 + (i - 1) * 46
+        local tx, ty, size = self:_tabRect(i)
         local sel = self.selected == tab
-        local hover = inside(m, x + 12, ty, 40, 40)
-        tab.hi.Position = v2(x + 12, ty); tab.hi.Size = v2(40, 40)
+        local hover = inside(m, tx, ty, size, size)
+        tab.hi.Position = v2(tx, ty); tab.hi.Size = v2(size, size)
         tab.hi.Color = c3(sel and mix(t.topbar, t.accent, 0.18) or mix(t.topbar, t.text, 0.07))
         tab.hi.Visible = sel or hover
         if tab.img then
-            tab.img.Position = v2(x + 22, ty + 10)
+            local iconSize = math.min(20, size - 8)
+            tab.img.Size = v2(iconSize, iconSize)
+            tab.img.Position = v2(x + 32 - iconSize / 2, ty + (size - iconSize) / 2)
             tab.img.Transparency = (sel or hover) and 1 or 0.55
         else
-            tab.fall.Position = v2(x + 32, ty + 12)
+            tab.fall.Position = v2(x + 32, ty + (size - self.fontSize) / 2)
             tab.fall.Color = c3(sel and t.accent or dim)
         end
         if hover then tipTab, tipY = tab, ty end
