@@ -1,4 +1,4 @@
--- matcha-ui example: every control, a settings tab, and a config autoload.
+-- matcha-ui v1.2.0 example: controls, keybinds, settings, and automatic session saving.
 local LIB_URL = "https://raw.githubusercontent.com/onlywraith/Wraith-UI/main/main.lua"
 
 local downloaded, source = pcall(function() return game:HttpGet(LIB_URL) end)
@@ -22,10 +22,11 @@ end
 
 local win = Library:CreateWindow({
     title = "My Hub",
-    subtitle = "v1.0",
+    subtitle = "v" .. Library.Version,
     size = { 822, 640 },   -- drag the bottom-right grip to resize (min 640 x 480)
     toggleKey = "RSHIFT",
     folder = "matcha-ui/my_hub",
+    autoSave = true,       -- restores controls, menu layout, and keybind list placement
     columns = 2,
     theme = "Matcha",
     onUnload = function() print("My Hub unloaded") end,
@@ -36,6 +37,7 @@ local home = win:AddTab("Home", "house")
 local main = home:AddGroup("Main", 1)
 
 local enable = main:AddToggle({ text = "Enable feature", flag = "feature", default = true })
+enable:AddKeybind({ flag = "feature_key", default = "F4", mode = "toggle" })
 local amount = main:AddSlider({ text = "Amount", flag = "amount", min = 0, max = 100, default = 40, suffix = "%" })
 main:AddDropdown({ text = "Mode", flag = "mode", values = { "Fast", "Balanced", "Safe" }, default = "Balanced" })
 main:AddButton({ text = "Say hello", callback = function() print("hello from matcha-ui") end })
@@ -54,8 +56,10 @@ win:AddTab("Players", "user"):AddGroup("List", 1):AddLabel({ text = "Your conten
 win:AddTab("Favorites", "star"):AddGroup("Saved", 1):AddLabel({ text = "Your content here" })
 win:AddTab("Alerts", "bell-ring"):AddGroup("Notifications", 1):AddLabel({ text = "Your content here" })
 
-win:AddSettingsTab() -- colorways, accent, font, size, menu key, configs, unload
+win:AddSettingsTab() -- includes the draggable Keybind list toggle under Interface
 
-win:LoadAutoload()   -- loads the config you marked "Set as autoload"
+-- Last-session settings restore automatically on the first frame after setup.
+-- Named config autoload is optional when using autoSave = false:
+-- win:LoadAutoload()
 
 print(win:GetValue("amount"))
