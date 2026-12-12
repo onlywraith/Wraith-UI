@@ -421,7 +421,13 @@ end
 function Group:AddLabel(o)
     local win = self.win
     local w = newWidget(self, o, 20)
-    w.text = o.text or ""
+    w.text = tostring(o.text or "")
+    function w:measureHeight()
+        local _, breaks = self.text:gsub("\n", "")
+        self.h = math.max(20, (breaks + 1) * (win.fontSize + 2) + 6)
+        return self.h
+    end
+    w:measureHeight()
     w.txt = win:_mk(w, "Text", Z.txt)
     function w:layout(x, y, wd, vis)
         local t = win.theme
@@ -431,7 +437,7 @@ function Group:AddLabel(o)
         self.txt.Color = c3(o.dim == false and t.text or mix(t.text, t.background, 0.4))
         setvis(self, vis)
     end
-    function w:SetText(s) self.text = s end
+    function w:SetText(s) self.text = tostring(s); self:measureHeight() end
     function w:click() end
     return w
 end
@@ -852,7 +858,10 @@ end
 function Group:layout(x, y, wd, top, bottom)
     local win, t = self.win, self.win.theme
     local rowsH = 0
-    for _, w in ipairs(self.widgets) do rowsH = rowsH + w.h + 8 end
+    for _, w in ipairs(self.widgets) do
+        if w.measureHeight then w:measureHeight() end
+        rowsH = rowsH + w.h + 8
+    end
     local h = self.collapsed and 40 or (12 + 22 + rowsH + 4)
     local vy, vb = math.max(y, top), math.min(y + h, bottom)
     local vh = vb - vy
