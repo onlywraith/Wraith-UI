@@ -1071,7 +1071,33 @@ function Window:SetKeybindList(visible)
         owner.title = self:_mk(owner, "Text", Z.tiptxt)
         for i = 1, 14 do owner.rows[i] = self:_mk(owner, "Text", Z.tiptxt) end
     end
-    if self._keyList and not self.keybindListVisible then setvis(self._keyList, false) end
+    if self._keyList and not self.keybindListVisible then
+        self._keyList.drag = nil
+        setvis(self._keyList, false)
+    end
+end
+
+function Window:_inputKeybindList(m, clicked, down, active)
+    local panel = self._keyList
+    if not panel or not self.keybindListVisible or not panel.hit then return false end
+    if not active then panel.drag = nil return false end
+    if panel.drag then
+        if down then
+            local vp = Workspace.CurrentCamera.ViewportSize
+            panel.x = clamp(m.X - panel.drag.ox, 0, math.max(0, vp.X - panel.hit[3]))
+            panel.y = clamp(m.Y - panel.drag.oy, 0, math.max(0, vp.Y - panel.hit[4]))
+        else
+            panel.drag = nil
+        end
+        return true
+    end
+    if hitIn(m, panel.hit) then
+        if clicked and m.Y <= panel.hit[2] + 28 and not self.drag and not self.activeWidget then
+            panel.drag = { ox = m.X - panel.x, oy = m.Y - panel.y }
+        end
+        return true
+    end
+    return false
 end
 
 function Window:_drawKeybindList()
@@ -1090,9 +1116,12 @@ function Window:_drawKeybindList()
     end
     local vp = Workspace.CurrentCamera.ViewportSize
     width = math.min(width, vp.X - 24)
-    local x, y = 12, 120
+    local x, y = panel.x or 12, panel.y or 120
     local height = 32 + math.max(1, #entries) * rowH
-    y = math.max(12, math.min(y, vp.Y - height - 12))
+    x = clamp(x, 0, math.max(0, vp.X - width))
+    y = clamp(y, 0, math.max(0, vp.Y - height))
+    panel.x, panel.y = x, y
+    panel.hit = { x, y, width, height }
     panel.edge.Position = v2(x - 1, y - 1); panel.edge.Size = v2(width + 2, height + 2); panel.edge.Color = c3(t.border)
     panel.bg.Position = v2(x, y); panel.bg.Size = v2(width, height); panel.bg.Color = c3(t.group)
     panel.bar.Position = v2(x + 7, y); panel.bar.Size = v2(width - 14, 2); panel.bar.Color = c3(t.accent)
@@ -1436,15 +1465,15 @@ function Window:_update()
     if pressed and active and not blocked then self:Toggle() end
     self:_updateBinds(active, blocked)
 
-    if not self.visible then self:_drawKeybindList() return end
     local mouse = LocalPlayer:GetMouse()
     local m = { X = mouse.X + Library.CursorOffset[1], Y = mouse.Y + Library.CursorOffset[2] }
     self.mouse = m
-    if active then
+    local listInput = self:_inputKeybindList(m, clicked, down, active)
+    if active and self.visible then
         self:_keys()
-        self:_input(m, clicked, down, clicked2)
+        if not listInput or self.drag or self.activeWidget then self:_input(m, clicked, down, clicked2) end
     end
-    self:_draw(m)
+    if self.visible then self:_draw(m) end
     self:_drawKeybindList()
 
     local enabled, cap = true, self.captureOpt
@@ -1454,8 +1483,9 @@ function Window:_update()
     elseif cap == false then
         enabled = false
     end
-    local want = enabled and (self.typing ~= nil or self.listening ~= nil or self.drag ~= nil or self.activeWidget ~= nil
-        or self.openDrop ~= nil or inside(m, self.x, self.y, self.w, self.h))
+    local want = active and enabled and (listInput or (self.visible and
+        (self.typing ~= nil or self.listening ~= nil or self.drag ~= nil or self.activeWidget ~= nil
+        or self.openDrop ~= nil or inside(m, self.x, self.y, self.w, self.h))))
     self:_applyCapture(want)
 end
 
