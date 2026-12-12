@@ -1020,12 +1020,14 @@ function Tab:layout()
 
     -- scrollbar
     local show = self.maxScroll > 0
+    self.scrollbar = nil
     self.sbTrack.Visible, self.sbThumb.Visible = show, show
     if show then
         local trackY, trackH = top + 10, self.viewH - 20
         local th = math.max(24, trackH * self.viewH / contentH)
         local ty = trackY + (trackH - th) * (self.scroll / self.maxScroll)
         local sx = win.x + win.w - 14
+        self.scrollbar = { x = sx - 5, y = trackY, w = 14, h = trackH, thumbY = ty, thumbH = th }
         self.sbTrack.Position = v2(sx, trackY); self.sbTrack.Size = v2(4, trackH); self.sbTrack.Color = c3(t.border)
         self.sbThumb.Position = v2(sx, ty); self.sbThumb.Size = v2(4, th); self.sbThumb.Color = c3(t.accent)
     end
@@ -1386,6 +1388,12 @@ function Window:_input(m, clicked, down, clicked2)
             if self.drag.kind == "move" then
                 self.x = clamp(m.X - self.drag.ox, 0, math.max(0, vp.X - self.w))
                 self.y = clamp(m.Y - self.drag.oy, 0, math.max(0, vp.Y - self.h))
+            elseif self.drag.kind == "scroll" then
+                local tab, bar = self.drag.tab, self.drag.bar
+                local travel = bar.h - bar.thumbH
+                local fraction = travel > 0 and clamp((m.Y - self.drag.offset - bar.y) / travel, 0, 1) or 0
+                tab.target = fraction * tab.maxScroll
+                tab.scroll = tab.target
             else
                 self:_setSize(self.drag.w + (m.X - self.drag.mx), self.drag.h + (m.Y - self.drag.my))
             end
@@ -1401,6 +1409,19 @@ function Window:_input(m, clicked, down, clicked2)
     if not (clicked or clicked2) or not inside(m, self.x, self.y, self.w, self.h) then return end
     if clicked2 then
         if self.selected then self.selected:_rclick(m) end
+        return
+    end
+    local tab = self.selected
+    local bar = tab and tab.scrollbar
+    if bar and inside(m, bar.x, bar.y, bar.w, bar.h) then
+        local onThumb = m.Y >= bar.thumbY and m.Y <= bar.thumbY + bar.thumbH
+        local offset = onThumb and (m.Y - bar.thumbY) or bar.thumbH / 2
+        self.drag = { kind = "scroll", tab = tab, bar = bar, offset = offset }
+        if not onThumb then
+            local travel = bar.h - bar.thumbH
+            tab.target = (travel > 0 and clamp((m.Y - offset - bar.y) / travel, 0, 1) or 0) * tab.maxScroll
+            tab.scroll = tab.target
+        end
         return
     end
     if inside(m, self.x + self.w - 24, self.y + self.h - 24, 24, 24) then
