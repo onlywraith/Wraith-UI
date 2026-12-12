@@ -1,10 +1,11 @@
 --[[
-    matcha-ui  v1.1.0
+    matcha-ui  v1.2.0
     A Drawing-based UI library for Matcha's LuaVM.
     Icon-rail sidebar, player head, colorways, settings tab, configs,
     textboxes, keybinds, searchable / multi-select dropdowns,
     Page Up / Page Down scrolling, drag-to-move and a corner resize grip.
     Icons are Lucide (ISC license).
+    Automatic last-session saving includes controls and draggable panel positions.
 
     Load:
         local src = game:HttpGet("https://raw.githubusercontent.com/onlywraith/Wraith-UI/main/main.lua")
@@ -23,7 +24,7 @@ if _G.matchaui and _G.matchaui.Unload then
 end
 
 local Library = {
-    Version = "1.1.0",
+    Version = "1.2.0",
     -- Optional custom PNG directory; nil uses Lucide's SVGs converted to white PNGs.
     IconBase = nil,
     CursorOffset = { 0, 0 }, -- nudge if the menu cursor feels off
@@ -1058,6 +1059,8 @@ function Library:CreateWindow(o)
     win.toggleKey = (o.toggleKey and KEYS[o.toggleKey]) and o.toggleKey or "RSHIFT"
     win.cols = clamp(o.columns or 2, 1, 3)
     win.folder = o.folder or "matcha-ui"
+    win.autoSave = o.autoSave ~= false
+    win._pendingSessionLoad = win.autoSave
     win.onUnload = o.onUnload
     win.captureOpt = o.captureInput
     win.tabs, win.flags, win._all, win._texts, win._binds = {}, {}, {}, {}, {}
@@ -1115,6 +1118,7 @@ function Window:SetKeybindList(visible)
     self.keybindListVisible = visible and true or false
     if not self._keyList and self.keybindListVisible then
         local owner = { objs = {}, rows = {} }
+        if self._keyListPosition then owner.x, owner.y = self._keyListPosition[1], self._keyListPosition[2] end
         self._keyList = owner
         owner.edge = self:_mk(owner, "Square", Z.tip, { Filled = true, Corner = 8 })
         owner.bg = self:_mk(owner, "Square", Z.tip, { Filled = true, Corner = 7 })
@@ -1196,6 +1200,7 @@ end
 
 function Window:Destroy()
     if self.destroyed then return end
+    if self.autoSave and not self._pendingSessionLoad then self:SaveSettings() end
     self:_applyCapture(false)
     self.destroyed = true
     if self._conn then pcall(function() self._conn:Disconnect() end) end
@@ -1506,6 +1511,7 @@ end
 
 function Window:_update()
     if self.destroyed then return end
+    self:_stepSettings()
     local down, down2 = ismouse1pressed(), ismouse2pressed()
     local clicked, clicked2 = down and not self._down, down2 and not self._down2
     self._down, self._down2 = down, down2
@@ -1555,11 +1561,21 @@ function Window:ListConfigs()
     return out
 end
 
-function Window:SaveConfig(name)
-    local data = { flags = {}, theme = self.theme, themeName = self.themeName, size = { self.w, self.h } }
+function Window:_settingsData()
+    local panel = self._keyList
+    local data = {
+        flags = {}, theme = self.theme, themeName = self.themeName, size = { self.w, self.h },
+        position = { self.x, self.y }, keybindListVisible = self.keybindListVisible == true,
+        keybindListPosition = panel and { panel.x or 12, panel.y or 120 } or self._keyListPosition,
+    }
     for flag, w in pairs(self.flags) do
         if w.saveable and w.save then data.flags[flag] = w:save() end
     end
+    return data
+end
+
+function Window:SaveConfig(name)
+    local data = self:_settingsData()
     makefolder(self.folder .. "/configs")
     writefile(self:_cfgPath(name), HttpService:JSONEncode(data))
 end
@@ -1569,6 +1585,10 @@ function Window:LoadConfig(name)
     if not isfile(p) then return false end
     local ok, data = pcall(function() return HttpService:JSONDecode(readfile(p)) end)
     if not ok or type(data) ~= "table" then return false end
+    return self:_applySettingsData(data)
+end
+
+function Window:_applySettingsData(data)
     if type(data.theme) == "table" then
         local th = copyTheme(Themes.Matcha)
         for _, k in ipairs(ThemeKeys) do
@@ -1582,7 +1602,63 @@ function Window:LoadConfig(name)
         if w and w.load then w:load(v) end
     end
     if type(data.size) == "table" then self:_setSize(data.size[1] or self.w, data.size[2] or self.h) end
+    local vp = Workspace.CurrentCamera.ViewportSize
+    if type(data.position) == "table" then
+        if type(data.position[1]) == "number" then self.x = clamp(data.position[1], 0, math.max(0, vp.X - self.w)) end
+        if type(data.position[2]) == "number" then self.y = clamp(data.position[2], 0, math.max(0, vp.Y - self.h)) end
+    end
+    if type(data.keybindListVisible) == "boolean" then
+        self:SetKeybindList(data.keybindListVisible)
+        if self.flags.ui_keylist then self.flags.ui_keylist:Set(data.keybindListVisible, true) end
+    end
+    if type(data.keybindListPosition) == "table" and type(data.keybindListPosition[1]) == "number" and type(data.keybindListPosition[2]) == "number" then
+        self._keyListPosition = data.keybindListPosition
+        if self._keyList then
+            self._keyList.x, self._keyList.y = data.keybindListPosition[1], data.keybindListPosition[2]
+        end
+    end
     return true
+end
+
+-- Restore after the caller has built its controls, then debounce changes to disk.
+function Window:SaveSettings()
+    local ok, err = pcall(function()
+        makefolder(self.folder)
+        writefile(self.folder .. "/last-session.json", HttpService:JSONEncode(self:_settingsData()))
+    end)
+    if not ok and not self._settingsWarning then
+        self._settingsWarning = true
+        warn("matcha-ui could not save settings: " .. tostring(err))
+    end
+    return ok
+end
+
+function Window:_stepSettings()
+    if not self.autoSave then return end
+    local now = os.clock()
+    if self._pendingSessionLoad then
+        self._pendingSessionLoad = false
+        local ok, data = pcall(function()
+            local path = self.folder .. "/last-session.json"
+            if isfile(path) then return HttpService:JSONDecode(readfile(path)) end
+        end)
+        if ok and type(data) == "table" then
+            local applied, err = pcall(function() self:_applySettingsData(data) end)
+            if not applied then warn("matcha-ui could not restore settings: " .. tostring(err)) end
+        end
+    end
+    if now < (self._settingsCheckAt or 0) then return end
+    self._settingsCheckAt = now + 0.25
+    local ok, encoded = pcall(function() return HttpService:JSONEncode(self:_settingsData()) end)
+    if not ok then return end
+    if encoded ~= self._settingsSnapshot then
+        self._settingsSnapshot = encoded
+        self._settingsSaveAt = now + 0.75
+    end
+    if self._settingsSaveAt and now >= self._settingsSaveAt and not self.drag and not self.activeWidget
+        and not self.typing and not (self._keyList and self._keyList.drag) then
+        if self:SaveSettings() then self._settingsSaveAt = nil else self._settingsSaveAt = now + 5 end
+    end
 end
 
 function Window:DeleteConfig(name) return delfile(self:_cfgPath(name)) end
