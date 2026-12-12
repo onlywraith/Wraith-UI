@@ -7,7 +7,7 @@
     Icons are Lucide (ISC license).
 
     Load:
-        local src = game:HttpGet("https://raw.githubusercontent.com/YOUR_USER/matcha-ui/refs/heads/main/main.lua")
+        local src = game:HttpGet("https://raw.githubusercontent.com/onlywraith/Wraith-UI/main/main.lua")
         loadstring(src)()
         local Library = _G.matchaui
 ]]
