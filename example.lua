@@ -1,7 +1,16 @@
 -- matcha-ui example: every control, a settings tab, and a config autoload.
-local LIB_URL = "https://raw.githubusercontent.com/YOUR_USER/matcha-ui/refs/heads/main/main.lua"
+local LIB_URL = "https://raw.githubusercontent.com/onlywraith/Wraith-UI/main/main.lua"
 
-loadstring(game:HttpGet(LIB_URL))()
+local downloaded, source = pcall(function() return game:HttpGet(LIB_URL) end)
+if not downloaded or type(source) ~= "string" or source:match("^%s*404") or source:match("^%s*<") or source == "" then
+    warn("Could not download matcha-ui. Check that main.lua is published at " .. LIB_URL)
+    return
+end
+local loaded, loadError = pcall(function() loadstring(source)() end)
+if not loaded then
+    warn("Failed to execute matcha-ui: " .. tostring(loadError))
+    return
+end
 local Library = _G.matchaui
 if not Library or type(Library.CreateWindow) ~= "function" then
     warn("Failed to load matcha-ui")
@@ -9,7 +18,7 @@ if not Library or type(Library.CreateWindow) ~= "function" then
 end
 
 -- Optional custom PNG directory (Lucide icons work without this override).
--- Library.IconBase = "https://raw.githubusercontent.com/YOUR_USER/matcha-ui/refs/heads/main/icons/"
+-- Library.IconBase = "https://raw.githubusercontent.com/onlywraith/Wraith-UI/main/icons/"
 
 local win = Library:CreateWindow({
     title = "My Hub",
