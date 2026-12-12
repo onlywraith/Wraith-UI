@@ -197,6 +197,8 @@ local function makeBind(win, owner, o, target)
         win = win, target = target, key = o.default or "None", mode = o.mode or "toggle",
         state = false, prevDown = false, bindOnly = o.bindOnly == true, allowNone = o.allowNone ~= false,
         callback = o.callback, hit = { 0, 0, 0, 0 }, flag = o.flag, saveable = o.save ~= false,
+        bindName = o.bindName or o.text or (target and target.bindName) or o.flag or "Keybind",
+        list = o.list ~= false,
     }
     if b.key ~= "None" and b.key ~= "MB2" and not KEYS[b.key] then b.key = "None" end
     b.edge = win:_mk(owner, "Square", Z.ctrl, { Filled = true, Corner = 7 })
@@ -275,6 +277,7 @@ end
 function Group:AddToggle(o)
     local win = self.win
     local w = newWidget(self, o, 24)
+    w.bindName = o.text or o.flag or "Toggle"
     w.value = o.default == true
     w.default = w.value
     w.label = win:_mk(w, "Text", Z.txt)
@@ -1057,6 +1060,60 @@ end
 function Window:Toggle() if self.visible then self:Hide() else self:Show() end end
 function Window:IsVisible() return self.visible end
 
+function Window:SetKeybindList(visible)
+    self.keybindListVisible = visible and true or false
+    if not self._keyList and self.keybindListVisible then
+        local owner = { objs = {}, rows = {} }
+        self._keyList = owner
+        owner.edge = self:_mk(owner, "Square", Z.tip, { Filled = true, Corner = 8 })
+        owner.bg = self:_mk(owner, "Square", Z.tip, { Filled = true, Corner = 7 })
+        owner.bar = self:_mk(owner, "Square", Z.tiptxt, { Filled = true })
+        owner.title = self:_mk(owner, "Text", Z.tiptxt)
+        for i = 1, 14 do owner.rows[i] = self:_mk(owner, "Text", Z.tiptxt) end
+    end
+    if self._keyList and not self.keybindListVisible then setvis(self._keyList, false) end
+end
+
+function Window:_drawKeybindList()
+    local panel = self._keyList
+    if not panel or not self.keybindListVisible then return end
+    local entries = {}
+    for _, bind in ipairs(self._binds) do
+        if bind.list and bind.key ~= "None" and #entries < 14 then entries[#entries + 1] = bind end
+    end
+    local t, fs = self.theme, self.fontSize
+    local rowH, width = fs + 7, 180
+    local lines = {}
+    for i, bind in ipairs(entries) do
+        lines[i] = "[" .. bind.key .. "] " .. bind.bindName
+        width = math.max(width, #lines[i] * fs * 0.6 + 20)
+    end
+    local vp = Workspace.CurrentCamera.ViewportSize
+    width = math.min(width, vp.X - 24)
+    local x, y = 12, 120
+    local height = 32 + math.max(1, #entries) * rowH
+    y = math.max(12, math.min(y, vp.Y - height - 12))
+    panel.edge.Position = v2(x - 1, y - 1); panel.edge.Size = v2(width + 2, height + 2); panel.edge.Color = c3(t.border)
+    panel.bg.Position = v2(x, y); panel.bg.Size = v2(width, height); panel.bg.Color = c3(t.group)
+    panel.bar.Position = v2(x + 7, y); panel.bar.Size = v2(width - 14, 2); panel.bar.Color = c3(t.accent)
+    panel.title.Text = "Keybinds"; panel.title.Position = v2(x + 10, y + 8); panel.title.Color = c3(t.accent)
+    setvis(panel, true)
+    for i, row in ipairs(panel.rows) do
+        local bind = entries[i]
+        row.Visible = bind ~= nil or (i == 1 and #entries == 0)
+        if row.Visible then
+            row.Text = bind and trunc(lines[i], math.floor((width - 20) / (fs * 0.6))) or "No keybinds assigned"
+            row.Position = v2(x + 10, y + 30 + (i - 1) * rowH)
+            row.Color = c3(bind and not bind.bindOnly and bind:GetState() and t.accent or mix(t.text, t.background, 0.4))
+        end
+    end
+    for _, obj in ipairs({ panel.title, table.unpack(panel.rows) }) do
+        local font = fontOf(self.fontName)
+        if font then obj.Font = font end
+        obj.Size = fs; obj.Outline = self.outline
+    end
+end
+
 function Window:Destroy()
     if self.destroyed then return end
     self:_applyCapture(false)
@@ -1379,7 +1436,7 @@ function Window:_update()
     if pressed and active and not blocked then self:Toggle() end
     self:_updateBinds(active, blocked)
 
-    if not self.visible then return end
+    if not self.visible then self:_drawKeybindList() return end
     local mouse = LocalPlayer:GetMouse()
     local m = { X = mouse.X + Library.CursorOffset[1], Y = mouse.Y + Library.CursorOffset[2] }
     self.mouse = m
@@ -1388,6 +1445,7 @@ function Window:_update()
         self:_input(m, clicked, down, clicked2)
     end
     self:_draw(m)
+    self:_drawKeybindList()
 
     local enabled, cap = true, self.captureOpt
     if type(cap) == "function" then
@@ -1479,6 +1537,7 @@ function Window:AddSettingsTab(name, icon)
     ui:AddDropdown({ text = "Font", flag = "ui_font", values = FONT_LIST, default = "UI", callback = function(v) win.fontName = v end })
     ui:AddSlider({ text = "Font size", flag = "ui_fsize", min = 11, max = 17, default = 13, callback = function(v) win.fontSize = v end })
     ui:AddToggle({ text = "Text outline", flag = "ui_outline", default = false, callback = function(v) win.outline = v end })
+    ui:AddToggle({ text = "Keybind list", flag = "ui_keylist", default = false, callback = function(v) win:SetKeybindList(v) end })
 
     local menu = tab:AddGroup("Menu", 2)
     menu:AddKeybind({
