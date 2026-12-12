@@ -16,6 +16,7 @@ Publish `WraithUI/main.lua` as `main.lua` at the root of `onlywraith/Wraith-UI` 
 ## Features
 
 - Left icon rail with hover tooltips and a player head at the bottom
+- Settings toggle for a floating keybind list, with active binds highlighted; stays visible when the menu is hidden
 - Drag the top bar to move, drag the bottom-right grip to resize (min 640 x 480)
 - Toggles, sliders, dropdowns, buttons, labels, collapsible groups, 1-3 columns
 - 9 colorways (Matcha, Sakura, Deep Sea, Ultraviolet, Amber, Monochrome, Crimson, Glacier, Mocha) plus custom accent
@@ -56,9 +57,15 @@ win:GetValue(flag)  win:SetValue(flag, value, silent)
 win:SaveConfig(name)  win:LoadConfig(name)  win:DeleteConfig(name)  win:ListConfigs()
 win:SetAutoload(name)  win:LoadAutoload()
 win:ApplyTheme("Sakura")  win:Destroy()
+win:SetKeybindList(true)
 ```
 
 Handles returned by controls have `:Get()`, `:Set(v, silent)`, `:Reset()` and `:OnChanged(fn)`.
+
+Enable **Settings > Interface > Keybind list** to show up to 14 assigned binds.
+The setting is saved with configs. Keybinds accept `bindName` to customize the list label
+and `list = false` to exclude a bind. Toggle-attached binds use the toggle's label by default.
+The example includes an F4 bind for Enable feature.
 
 ## Icons
 
