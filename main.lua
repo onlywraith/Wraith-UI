@@ -1442,7 +1442,7 @@ function Window:_draw(m)
     self.subTx.Position = v2(x + 80 + #self.title * (self.fontSize + 2) * 0.58 + 10, y + 16)
     self.subTx.Color = c3(dim)
 
-    local tipTab, tipY
+    local tipTab, tipX, tipY, tipSize
     for i, tab in ipairs(self.tabs) do
         local tx, ty, size = self:_tabRect(i)
         local sel = self.selected == tab
@@ -1459,14 +1459,31 @@ function Window:_draw(m)
             tab.fall.Position = v2(x + 32, ty + (size - self.fontSize) / 2)
             tab.fall.Color = c3(sel and t.accent or dim)
         end
-        if hover then tipTab, tipY = tab, ty end
+        if hover then tipTab, tipX, tipY, tipSize = tab, tx, ty, size end
     end
 
     if tipTab then
-        local tw = #tipTab.name * self.fontSize * 0.55 + 16
-        self.tipBg.Position = v2(x + 66, tipY + 9); self.tipBg.Size = v2(tw, 22); self.tipBg.Color = c3(t.group)
-        self.tipTx.Text = tipTab.name
-        self.tipTx.Position = v2(x + 74, tipY + 13); self.tipTx.Color = c3(t.text)
+        local name = tostring(tipTab.name):match("^%s*(.-)%s*$")
+        self.tipTx.Text = name
+        local textWidth = #name * self.fontSize * (self.fontName == "UI" and 0.53846 or 0.58)
+        -- Prefer the renderer's measurements when available; probe only once.
+        if self._tipBoundsSupported ~= false then
+            local ok, bounds = pcall(function() return self.tipTx.TextBounds end)
+            if ok and bounds and type(bounds.X) == "number" and bounds.X > 0 then
+                textWidth = bounds.X
+                self._tipBoundsSupported = true
+            else
+                self._tipBoundsSupported = false
+            end
+        end
+        local padding, th = 6, self.fontSize + 10
+        local tw = math.ceil(textWidth) + padding * 2
+        local vp = Workspace.CurrentCamera.ViewportSize
+        local tooltipX = tipX + tipSize + 4
+        if tooltipX + tw > vp.X then tooltipX = tipX - tw - 4 end
+        local tooltipY = tipY + (tipSize - th) / 2
+        self.tipBg.Position = v2(tooltipX, tooltipY); self.tipBg.Size = v2(tw, th); self.tipBg.Color = c3(t.group)
+        self.tipTx.Position = v2(tooltipX + padding, tooltipY + 5); self.tipTx.Color = c3(t.text)
     end
     self.tipBg.Visible, self.tipTx.Visible = tipTab ~= nil, tipTab ~= nil
 
