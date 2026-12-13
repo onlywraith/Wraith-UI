@@ -22,6 +22,13 @@ local LocalPlayer = Players.LocalPlayer
 if _G.matchaui and _G.matchaui.Unload then
     pcall(_G.matchaui.Unload, _G.matchaui)
 end
+-- Keep partially initialized windows reachable for cleanup on the next load.
+local previousWindows = rawget(_G, "__wraithui_windows")
+if type(previousWindows) == "table" then
+    for _, win in ipairs(previousWindows) do
+        if type(win.Destroy) == "function" then pcall(win.Destroy, win) end
+    end
+end
 
 local Library = {
     Version = "1.2.0",
@@ -31,6 +38,8 @@ local Library = {
     Windows = {},
 }
 Library.__index = Library
+_G.matchaui = Library
+_G.__wraithui_windows = Library.Windows
 
 local Window, Group, Tab = {}, {}, {}
 Window.__index, Group.__index, Tab.__index = Window, Group, Tab
@@ -1066,6 +1075,7 @@ function Library:CreateWindow(o)
     win.onUnload = o.onUnload
     win.captureOpt = o.captureInput
     win.tabs, win.flags, win._all, win._texts, win._binds = {}, {}, {}, {}, {}
+    self.Windows[#self.Windows + 1] = win
     win._kp, win._nextRep, win._np, win._lp = {}, {}, {}, {}
     win.chrome = { objs = {} }
     win.fontName, win.fontSize, win.outline = "UI", 13, false
@@ -1099,8 +1109,15 @@ function Library:CreateWindow(o)
         end)
     end
 
-    win._conn = RunService.RenderStepped:Connect(function() win:_update() end)
-    self.Windows[#self.Windows + 1] = win
+    win._conn = RunService.Heartbeat:Connect(function()
+        if win.destroyed then return end
+        local ok, err = pcall(function() win:_update() end)
+        if not ok then
+            -- A failed frame must not leave a frozen, partially drawn menu.
+            win:Destroy()
+            warn("matcha-ui unloaded after an update error: " .. tostring(err))
+        end
+    end)
     return win
 end
 
@@ -1124,7 +1141,6 @@ function Window:SetKeybindList(visible)
         self._keyList = owner
         owner.edge = self:_mk(owner, "Square", Z.tip, { Filled = true, Corner = 8 })
         owner.bg = self:_mk(owner, "Square", Z.tip, { Filled = true, Corner = 7 })
-        owner.bar = self:_mk(owner, "Square", Z.tiptxt, { Filled = true })
         owner.title = self:_mk(owner, "Text", Z.tiptxt)
         for i = 1, 14 do owner.rows[i] = self:_mk(owner, "Text", Z.tiptxt) end
     end
@@ -1181,8 +1197,7 @@ function Window:_drawKeybindList()
     panel.hit = { x, y, width, height }
     panel.edge.Position = v2(x - 1, y - 1); panel.edge.Size = v2(width + 2, height + 2); panel.edge.Color = c3(t.border)
     panel.bg.Position = v2(x, y); panel.bg.Size = v2(width, height); panel.bg.Color = c3(t.group)
-    panel.bar.Position = v2(x + 7, y); panel.bar.Size = v2(width - 14, 2); panel.bar.Color = c3(t.accent)
-    panel.title.Text = "Keybinds"; panel.title.Position = v2(x + 10, y + 8); panel.title.Color = c3(t.accent)
+    panel.title.Text = "Keybinds"; panel.title.Position = v2(x + 10, y + 8); panel.title.Color = c3(t.text)
     setvis(panel, true)
     for i, row in ipairs(panel.rows) do
         local bind = entries[i]
@@ -1206,7 +1221,10 @@ function Window:Destroy()
     self:_applyCapture(false)
     self.destroyed = true
     if self._conn then pcall(function() self._conn:Disconnect() end) end
-    for _, d in ipairs(self._all) do pcall(function() d:Remove() end) end
+    for _, d in ipairs(self._all) do
+        pcall(function() d.Visible = false end)
+        pcall(function() d:Remove() end)
+    end
     self._all = {}
     if self.onUnload then pcall(self.onUnload) end
 end
@@ -1585,6 +1603,7 @@ function Window:_update()
         self:_keys()
         if not listInput or self.drag or self.activeWidget then self:_input(m, clicked, down, clicked2) end
     end
+    if self.destroyed then return end
     if self.visible then self:_draw(m) end
     self:_drawKeybindList()
 
@@ -1796,8 +1815,10 @@ function Window:AddSettingsTab(name, icon)
 end
 
 function Library:Unload()
-    for _, win in ipairs(self.Windows) do win:Destroy() end
+    for _, win in ipairs(self.Windows) do pcall(win.Destroy, win) end
     self.Windows = {}
+    if _G.matchaui == self then _G.matchaui = nil end
+    if _G.__wraithui_windows then _G.__wraithui_windows = self.Windows end
 end
 
 _G.matchaui = Library
