@@ -174,10 +174,7 @@ function Window:_mk(owner, class, z, props)
     d.ZIndex = z
     for k, v in pairs(props or {}) do d[k] = v end
     self._all[#self._all + 1] = d
-    if class == "Text" then
-        self._texts[#self._texts + 1] = d
-        self._textStyleDirty = true
-    end
+    if class == "Text" then self._texts[#self._texts + 1] = d end
     if owner then owner.objs[#owner.objs + 1] = d end
     return d
 end
@@ -1464,16 +1461,11 @@ end
 function Window:_draw(m)
     local t = self.theme
     local x, y, w, h = self.x, self.y, self.w, self.h
-    if self._textStyleDirty or self._drawFontName ~= self.fontName
-        or self._drawFontSize ~= self.fontSize or self._drawOutline ~= self.outline then
-        local font = fontOf(self.fontName)
-        for _, tx in ipairs(self._texts) do
-            if font then tx.Font = font end
-            tx.Size = self.fontSize
-            tx.Outline = self.outline
-        end
-        self._drawFontName, self._drawFontSize, self._drawOutline = self.fontName, self.fontSize, self.outline
-        self._textStyleDirty = false
+    local font = fontOf(self.fontName)
+    for _, tx in ipairs(self._texts) do
+        if font then tx.Font = font end
+        tx.Size = self.fontSize
+        tx.Outline = self.outline
     end
     local dim = mix(t.text, t.background, 0.45)
 
@@ -1729,9 +1721,6 @@ function Window:_stepSettings()
             if not applied then warn("matcha-ui could not restore settings: " .. tostring(err)) end
         end
     end
-    -- Snapshot the final state after an interaction, avoiding serialization
-    -- of every control while the pointer is moving the window or a slider.
-    if self.drag or self.activeWidget or self.typing or (self._keyList and self._keyList.drag) then return end
     if now < (self._settingsCheckAt or 0) then return end
     self._settingsCheckAt = now + 0.25
     local ok, encoded = pcall(function() return HttpService:JSONEncode(self:_settingsData()) end)
