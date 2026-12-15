@@ -719,8 +719,8 @@ function Group:AddDropdown(o)
         self.arrow.Color = c3(mix(t.text, t.background, 0.4))
         setvis(self, vis)
 
-        self.rowHits, self.popRect = {}, nil
-        if not open then hidePop() return end
+        self.rowHits, self.popRect, self.scrollbar = {}, nil, nil
+        if not open then self.scrollDrag = nil hidePop() return end
 
         local search = self:isSearch()
         local nf = #self.filtered
@@ -794,6 +794,7 @@ function Group:AddDropdown(o)
             self.thumb.Position = v2(bx + bw - 6, ty); self.thumb.Size = v2(3, th)
             self.thumb.Color = c3(mix(t.text, t.background, 0.5))
             self.thumb.Visible = true
+            self.scrollbar = { x = bx + bw - 10, y = trackY, w = 10, h = trackH, thumbY = ty, thumbH = th }
         else
             self.thumb.Visible = false
         end
@@ -1298,6 +1299,7 @@ function Window:_openDropdown(w)
     if self.typing then self.typing:_blur() end
     self.listening = nil
     self.openDrop = w
+    w.scrollDrag = nil
     w.query, w.scroll = "", 0
     w:_filter()
     if not w.multi then
@@ -1389,6 +1391,25 @@ function Window:_input(m, clicked, down, clicked2)
     if self.openDrop then
         local w = self.openDrop
         if not w.vis then self.openDrop = nil return end
+        local bar = w.scrollbar
+        if w.scrollDrag ~= nil then
+            if down and bar then
+                local travel = bar.h - bar.thumbH
+                local fraction = travel > 0 and clamp((m.Y - w.scrollDrag - bar.y) / travel, 0, 1) or 0
+                w.scroll = math.floor(fraction * math.max(0, #w.filtered - w.maxRows) + 0.5)
+            else
+                w.scrollDrag = nil
+            end
+            return
+        end
+        if clicked and bar and inside(m, bar.x, bar.y, bar.w, bar.h) then
+            local onThumb = m.Y >= bar.thumbY and m.Y <= bar.thumbY + bar.thumbH
+            w.scrollDrag = onThumb and (m.Y - bar.thumbY) or bar.thumbH / 2
+            local travel = bar.h - bar.thumbH
+            local fraction = travel > 0 and clamp((m.Y - w.scrollDrag - bar.y) / travel, 0, 1) or 0
+            w.scroll = math.floor(fraction * math.max(0, #w.filtered - w.maxRows) + 0.5)
+            return
+        end
         if clicked or clicked2 then
             local r = w.popRect
             if r and inside(m, r[1], r[2], r[3], r[4]) then
